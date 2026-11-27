@@ -15,6 +15,16 @@ type BreakdownLine =
    * der Anteil an der Differenz Fahrtkosten − Festpreis (positiv bei Überschuss).
    */
   | { type: 'fixed'; role: 'guest' | 'recipient'; tripId: string; date: IsoDate; to?: string; km: number; tripCostCents: number; fixedPriceCents: number; splitBy: number; guestIds: string[]; cents: number }
+  /**
+   * Kostenübernahme einer Fahrt: Anteil einer anderen Person übernommen (paid = true, negativ) oder
+   * vom eigenen Anteil übernommen bekommen (positiv). km: übernommene Kilometer, whole: ganzer Anteil.
+   */
+  | { type: 'takeover'; paid: boolean; otherPersonId: string; tripId: string; date: IsoDate; to?: string; km: number; whole: boolean; cents: number }
+  /**
+   * Aufgeteilte Fahrt: Ausgleich zwischen dem Teil der Aufteilung (shareCents) und dem eigenen Anteil
+   * nach km (ownCents); cents = ownCents − shareCents (positiv: trägt weniger, als gefahren).
+   */
+  | { type: 'split'; tripId: string; date: IsoDate; to?: string; splitIds: string[]; tripCostCents: number; shareCents: number; ownCents: number; cents: number }
   /** Anteil an direkt zugeordneten Kosten einer Ausgabe (negativ). */
   | { type: 'direct'; expenseId: string; title: string; count: number; sharedBy: number; cents: number }
   /** Vorauszahlungen eines Dauerauftrags bzw. einer Einzelzahlung: an jemanden (+) oder von jemandem (−). */
@@ -65,6 +75,25 @@ export function balanceBreakdown(s: Settlement, personId: string): BalanceBreakd
       guestIds: trip.personIds,
       cents: -sh.cents,
     })
+  }
+  for (const t of s.trips) {
+    const trip = tripById.get(t.tripId)
+    if (!trip) continue
+    const sp = t.split?.find((x) => x.personId === personId)
+    if (sp && sp.cents !== sp.ownCents) {
+      lines.push({
+        type: 'split', tripId: t.tripId, date: trip.startDate, ...(trip.to ? { to: trip.to } : {}),
+        splitIds: trip.costSplitIds ?? [], tripCostCents: t.costCents, shareCents: sp.cents, ownCents: sp.ownCents, cents: sp.ownCents - sp.cents,
+      })
+    }
+    for (const x of t.takeovers ?? []) {
+      const paid = x.personId === personId
+      if (!paid && x.fromPersonId !== personId) continue
+      lines.push({
+        type: 'takeover', paid, otherPersonId: paid ? x.fromPersonId : x.personId, tripId: t.tripId, date: trip.startDate,
+        ...(trip.to ? { to: trip.to } : {}), km: x.km, whole: x.whole, cents: paid ? -x.cents : x.cents,
+      })
+    }
   }
   const costById = new Map(s.costs.map((c) => [c.id, c]))
   const direct = new Map<string, Extract<BreakdownLine, { type: 'direct' }>>()

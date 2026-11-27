@@ -7,6 +7,7 @@ import { buildSettlement } from '../lib/domain/settlement'
 import { todayIso } from '../lib/domain/dates'
 import type { Person } from '../lib/domain/types'
 import { formatEuro, formatKm } from '../lib/format'
+import { drivenKm } from '../lib/domain/stats'
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader } from '../components/ui'
 import { Loading } from '../components/Loading'
 import { errorMessage, useFeedback } from '../components/feedback-context'
@@ -24,9 +25,10 @@ export function PeoplePage() {
 
   const s = useMemo(() => (data ? buildSettlement(data, { period: { kind: 'until', to: today }, today }) : undefined), [data, today])
   if (!data || !s) return <Loading />
+  const driven = drivenKm(s.includedTrips)
 
   const usage = (id: string) => ({
-    trips: data.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id)).length,
+    trips: data.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id) || t.takeovers?.some((x) => x.personId === id) || t.costSplitIds?.includes(id)).length,
     expenses: data.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length,
     payments: data.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length,
   })
@@ -90,7 +92,7 @@ export function PeoplePage() {
                 <div className="flex items-center gap-2 font-medium text-slate-900">{p.name}{p.email ? <Badge tone="brand">Mitglied</Badge> : <Badge>ohne Konto</Badge>}{!p.active && <Badge>deaktiviert</Badge>}</div>
                 <div className="text-xs text-slate-500">
                   {u.trips} Fahrt(en){u.expenses > 0 && ` · ${u.expenses} Ausgabe(n)`}{u.payments > 0 && ` · ${u.payments} Zahlung(en)`}
-                  {r && ` · ${formatKm(r.km)} anteilig · ${formatEuro(r.totalCents)} bis heute`}
+                  {r && ` · ${formatKm(driven.get(p.id) ?? 0)} gefahren · ${formatEuro(r.totalCents)} bis heute`}
                 </div>
               </div>
             </div>

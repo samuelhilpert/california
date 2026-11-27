@@ -1,20 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { excelSerialToIso, parseGermanDate, addMonths } from './dates'
+import { addMonths } from './dates'
 import { euroToCents, parseEuroInput, parseNumberInput } from './money'
 import { resolveTripKm, validateTrip, validateExpense } from './validation'
 
 describe('Datum & Zahlen', () => {
-  it('Excel-Seriennummern', () => {
-    expect(excelSerialToIso(46385)).toBe('2026-12-29')
-    expect(excelSerialToIso(45658)).toBe('2025-01-01')
-    expect(excelSerialToIso(61)).toBe('1900-03-01')
-    expect(excelSerialToIso(0)).toBeNull()
-  })
-  it('deutsche Datumsangaben', () => {
-    expect(parseGermanDate('29.12.2025')).toBe('2025-12-29')
-    expect(parseGermanDate('1.2.25')).toBe('2025-02-01')
-    expect(parseGermanDate('31.02.2025')).toBeNull()
-  })
   it('Monatsaddition', () => expect(addMonths('2026-01-31', 1)).toBe('2026-02-28'))
   it('Euro-Eingaben', () => {
     expect(euroToCents(319.15)).toBe(31915)

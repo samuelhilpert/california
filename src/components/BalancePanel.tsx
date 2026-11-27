@@ -11,6 +11,7 @@ import { formatDate, formatEuro, formatKm, formatPricePerKm } from '../lib/forma
 import { Button, Card, CardTitle, Notice } from './ui'
 import { PaymentModal } from './PaymentModal'
 import { fixedPriceExplanation } from './fixedPriceText'
+import { splitDetail, takeoverDetail } from '../lib/tripCostText'
 import { errorMessage, useFeedback } from './feedback-context'
 
 /** Einzelzahlungen im Zeitraum, je Zahlung bzw. Dauerauftrag zusammengefasst. */
@@ -222,7 +223,7 @@ function PaymentList({ title, groups, name, onEdit, onRemove }: {
 
 const SECTIONS: [string, BalanceBreakdown['lines'][number]['type'][]][] = [
   ['Bezahlt', ['paid']],
-  ['Kostenanteil', ['perKm', 'direct', 'fixed']],
+  ['Kostenanteil', ['perKm', 'direct', 'fixed', 'split', 'takeover']],
   ['Vorauszahlungen', ['advance']],
   ['Ausgleichszahlungen', ['settlement']],
 ]
@@ -242,6 +243,10 @@ function BreakdownTable({ breakdown, name }: { breakdown: BalanceBreakdown; name
         const trip = [formatDate(l.date), l.to].filter(Boolean).join(' · ')
         return [l.role === 'guest' ? `Festpreis-Fahrt ${trip}` : `Gastfahrt ${l.guestIds.map(name).join(', ')} · ${trip}`, fixedPriceExplanation(l)]
       }
+      case 'split':
+        return [`Fahrt aufgeteilt auf ${l.splitIds.map(name).join(', ')}`, splitDetail({ ...l, splitBy: l.splitIds.length })]
+      case 'takeover':
+        return [l.paid ? `Übernommen für ${name(l.otherPersonId)}` : `Übernommen von ${name(l.otherPersonId)}`, takeoverDetail(l)]
       case 'direct':
         return [`Direktkosten: ${l.title}`, [`geteilt durch ${l.sharedBy}`, times(l.count)].filter(Boolean).join(' · ')]
       case 'advance':

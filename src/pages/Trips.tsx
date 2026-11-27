@@ -58,7 +58,6 @@ export function TripsPage() {
   if (!data) return <Loading />
 
   const totalKm = filtered.reduce((s, t) => s + (Number.isFinite(t.km) ? t.km : 0), 0)
-  const personKm = personFilter ? filtered.reduce((s, t) => s + t.km / t.personIds.length, 0) : null
   const years = collectYears(data.trips.map((t) => t.startDate))
   const hasFilter = Boolean(query || personFilter || year || from || to)
 
@@ -156,8 +155,7 @@ export function TripsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
             <span><strong className="tabular text-slate-900">{formatInt(filtered.length)}</strong> Fahrten</span>
-            <span><strong className="tabular text-slate-900">{formatKm(totalKm)}</strong> gesamt</span>
-            {personKm != null && <span><strong className="tabular text-slate-900">{formatKm(personKm)}</strong> anteilig für {pName.get(personFilter)}</span>}
+            <span><strong className="tabular text-slate-900">{formatKm(totalKm)}</strong> {personFilter ? `gefahren von ${pName.get(personFilter)}` : 'gesamt'}</span>
             {hasFilter && (
               <button className="font-medium text-brand-700 hover:underline" onClick={() => { setQuery(''); setPersonFilter(''); setYear(''); setFrom(''); setTo('') }}>
                 Filter zurücksetzen
@@ -216,7 +214,7 @@ export function TripsPage() {
                           {invalid && <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-normal text-amber-700"><AlertTriangle className="h-3 w-3" />{invalidLabel(invalid)}</div>}
                         </td>
                         <td className="px-4 py-3 align-top">
-                          <div className="flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}</div>
+                          <div className="flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}{!!t.takeovers?.length && <Badge tone="blue">Kosten übernommen</Badge>}{!!t.costSplitIds && <Badge tone="blue">Kosten aufgeteilt</Badge>}</div>
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right align-top">
                           {pro && <Button variant="ghost" size="icon" onClick={() => setDetail(t)} aria-label="Fahrt-Details mit Karte" title="Details & Karte"><MapPinned className="h-4 w-4" /></Button>}
@@ -246,7 +244,7 @@ export function TripsPage() {
                       <span className="tabular font-semibold text-slate-900">{formatKm(t.km)}</span>
                     </div>
                     {(t.from || t.to) && <div className="mt-0.5 text-sm text-slate-600">{[t.from, t.to].filter(Boolean).join(' → ')}</div>}
-                    <div className="mt-2 flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}</div>
+                    <div className="mt-2 flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}{!!t.takeovers?.length && <Badge tone="blue">Kosten übernommen</Badge>}{!!t.costSplitIds && <Badge tone="blue">Kosten aufgeteilt</Badge>}</div>
                     {t.note && <div className="mt-1.5 text-xs text-slate-500">{t.note}</div>}
                   </div>
                   <div className="flex flex-col">

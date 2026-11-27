@@ -23,6 +23,8 @@ const tripSchema = z.object({
   personIds: z.array(z.string()).min(1),
   fixedPriceCents: z.number().int().positive().optional(),
   fixedPriceRecipientIds: z.array(z.string()).optional(),
+  costSplitIds: z.array(z.string().min(1)).optional(),
+  takeovers: z.array(z.object({ personId: z.string().min(1), fromPersonId: z.string().min(1), km: z.number().finite().positive().optional() })).optional(),
   note: z.string().optional(),
   importKey: z.string().optional(),
   createdAt: stamp,
@@ -181,7 +183,7 @@ function checkReferences(d: AppData) {
   const personIds = new Set(d.persons.map((p) => p.id))
   const categoryIds = new Set([...d.categories.map((c) => c.id), ...DEFAULT_CATEGORIES.map((c) => c.id)])
   for (const t of d.trips) {
-    if ([...t.personIds, ...(t.fixedPriceRecipientIds ?? [])].some((id) => !personIds.has(id))) throw new BackupError(`Fahrt vom ${t.startDate} verweist auf eine unbekannte Person.`)
+    if ([...t.personIds, ...(t.fixedPriceRecipientIds ?? []), ...(t.takeovers ?? []).flatMap((x) => [x.personId, x.fromPersonId]), ...(t.costSplitIds ?? [])].some((id) => !personIds.has(id))) throw new BackupError(`Fahrt vom ${t.startDate} verweist auf eine unbekannte Person.`)
   }
   for (const e of d.expenses) {
     if (!categoryIds.has(e.categoryId)) throw new BackupError(`Ausgabe „${e.title}“ verweist auf eine unbekannte Kategorie.`)
@@ -260,7 +262,11 @@ export function planMerge(current: AppData, backup: BackupFile): RestorePlan {
     trips: backup.data.trips.map((t) => ({
       ...t,
       personIds: [...new Set(t.personIds.map(mapP))],
-      ...(t.fixedPriceRecipientIds ? { fixedPriceRecipientIds: [...new Set(t.fixedPriceRecipientIds.map(mapP))] } : {}),
+      // Empfänger, die durch das Zusammenlegen selbst Gast wären, entfallen (sonst wäre die Fahrt ungültig)
+      ...(t.fixedPriceRecipientIds ? { fixedPriceRecipientIds: [...new Set(t.fixedPriceRecipientIds.map(mapP))].filter((id) => !t.personIds.map(mapP).includes(id)) } : {}),
+      ...(t.costSplitIds ? { costSplitIds: [...new Set(t.costSplitIds.map(mapP))] } : {}),
+      // Werden Personen zusammengelegt, kann eine Übernahme auf sich selbst zeigen – die entfällt
+      ...(t.takeovers ? { takeovers: t.takeovers.map((x) => ({ ...x, personId: mapP(x.personId), fromPersonId: mapP(x.fromPersonId) })).filter((x) => x.personId !== x.fromPersonId) } : {}),
     })),
     expenses: backup.data.expenses.map((e) => ({
       ...e,

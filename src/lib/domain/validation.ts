@@ -1,4 +1,5 @@
 import { isIsoDate } from './dates'
+import { formatKm } from '../format'
 import type { Expense, FuelFill, Payment, Plan, Recurrence, Trip } from './types'
 
 export type FieldErrors = Record<string, string>
@@ -78,6 +79,30 @@ export function validateTrip(d: Partial<TripDraft>, registeredIds?: ReadonlySet<
     if (registeredIds && d.personIds?.some((id) => registeredIds.has(id))) e.fixedPrice = 'Ein Festpreis ist nur möglich, wenn kein registriertes Mitglied gefahren ist.'
   } else if (d.fixedPriceRecipientIds?.length) {
     e.fixedPriceCents = 'Bitte einen Festpreis eingeben, z. B. 100,00.'
+  }
+  if (d.costSplitIds) {
+    const ids = d.costSplitIds
+    if (ids.length === 0) e.costSplitIds = 'Bitte mindestens eine Person wählen, auf die die Kosten aufgeteilt werden.'
+    else if (new Set(ids).size !== ids.length) e.costSplitIds = 'Eine Person wurde doppelt ausgewählt.'
+    else if (d.fixedPriceCents != null) e.costSplitIds = 'Bei einem Festpreis ist keine Aufteilung möglich.'
+    else if (d.takeovers?.length) e.costSplitIds = 'Bitte entweder aufteilen oder Anteile übernehmen – nicht beides.'
+  }
+  if (d.takeovers?.length) {
+    const list = d.takeovers
+    const shareKm = d.km != null && d.personIds?.length ? d.km / d.personIds.length : 0
+    if (d.fixedPriceCents != null) e.takeovers = 'Bei einem Festpreis ist keine Kostenübernahme möglich.'
+    else if (list.some((x) => !x.personId || !x.fromPersonId)) e.takeovers = 'Bitte bei jeder Übernahme beide Personen wählen.'
+    else if (list.some((x) => x.personId === x.fromPersonId)) e.takeovers = 'Niemand kann seinen eigenen Anteil übernehmen.'
+    else if (list.some((x) => !d.personIds?.includes(x.fromPersonId))) e.takeovers = 'Übernommen werden kann nur der Anteil von jemandem, der mitgefahren ist.'
+    else if (new Set(list.map((x) => `${x.fromPersonId}|${x.personId}`)).size !== list.length) e.takeovers = 'Eine Übernahme ist doppelt eingetragen.'
+    else if (list.some((x) => x.km != null && (!Number.isFinite(x.km) || x.km <= 0))) e.takeovers = 'Bitte eine positive Kilometerzahl eingeben.'
+    else {
+      for (const from of new Set(list.map((x) => x.fromPersonId))) {
+        const g = list.filter((x) => x.fromPersonId === from)
+        if (g.length > 1 && g.some((x) => x.km == null)) e.takeovers = 'Wenn mehrere zu einem Anteil beitragen, bitte bei allen die Kilometer angeben.'
+        else if (g.reduce((a, x) => a + (x.km ?? 0), 0) > shareKm + 1e-9) e.takeovers = `Zusammen mehr als der Anteil (${formatKm(shareKm)}) kann nicht übernommen werden.`
+      }
+    }
   }
   return e
 }

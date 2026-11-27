@@ -9,6 +9,9 @@
  *  5. Fahrtkosten zu gleichen Teilen auf die Beteiligten der Fahrt verteilen (ebenfalls centgenau).
  *     Festpreis-Fahrt: Die Beteiligten tragen den Festpreis; die Empfänger tragen die Differenz zwischen
  *     Fahrtkosten und Festpreis (bzw. teilen sich den Überschuss) – je zu gleichen Teilen.
+ *     Aufteilung: Die Fahrtkosten tragen statt der Fahrenden die gewählten Personen zu gleichen Teilen.
+ *     Kostenübernahme: Der Anteil einer mitfahrenden Person (ganz oder für x km) wird einer anderen
+ *     Person angerechnet. Kilometer und Fahrtenzahl bleiben bei den Fahrenden.
  *  6. Direkt zugeordnete Kosten zu gleichen Teilen auf die ausdrücklich gewählten Personen verteilen.
  *  7. Anteile je Person summieren.
  */
@@ -18,11 +21,11 @@ import { expandExpenses, expandPayments } from './recurrence'
 import { maxDate } from './dates'
 import { computeBalances, type BalanceResult } from './balance'
 import { findOdometerIssues, type OdometerIssue } from './tripChecks'
-import type { CostEntry, Expense, IsoDate, Payment, PaymentEntry, Person, Trip } from './types'
+import type { CostEntry, Expense, IsoDate, Payment, PaymentEntry, Person, Trip, TripTakeover } from './types'
 import { formatDate, formatEuro, formatKm } from '../format'
 
 export type TripLike = Pick<Trip, 'id' | 'startDate' | 'km' | 'personIds'> &
-  Partial<Pick<Trip, 'endDate' | 'odoStart' | 'odoEnd' | 'fixedPriceCents' | 'fixedPriceRecipientIds'>>
+  Partial<Pick<Trip, 'endDate' | 'odoStart' | 'odoEnd' | 'fixedPriceCents' | 'fixedPriceRecipientIds' | 'takeovers' | 'costSplitIds'>>
 
 interface TripShare {
   personId: string
@@ -41,6 +44,21 @@ interface TripResult {
   shares: TripShare[]
   /** Nur bei Festpreis-Fahrten. */
   fixedPriceCents?: number
+  /** Kostenübernahmen dieser Fahrt mit dem übernommenen Betrag. */
+  takeovers?: TakeoverResult[]
+  /** Aufteilung: wer die Fahrt statt der Fahrenden trägt – je Person ihr Teil und ihr Anteil nach km. */
+  split?: { personId: string; cents: number; ownCents: number }[]
+}
+
+export interface TakeoverResult {
+  /** Wer zahlt. */
+  personId: string
+  /** Wessen Anteil übernommen wird. */
+  fromPersonId: string
+  /** Übernommene Kilometer (beim ganzen Anteil: Kilometer der Fahrt / Anzahl Fahrende). */
+  km: number
+  whole: boolean
+  cents: number
 }
 
 interface DirectShare {
@@ -58,6 +76,11 @@ interface PersonResult {
   directCents: number
   /** Festpreis-Fahrten: als Gast getragener Festpreis bzw. als Empfänger getragene Differenz (− = Überschuss). */
   fixedCents: number
+  /**
+   * Aufteilungen und Kostenübernahmen: + trägt für andere mit, − wird von anderen mitgetragen.
+   * Fehlt in Abrechnungen, die vor Einführung der Übernahmen abgeschlossen wurden.
+   */
+  takeoverCents?: number
   totalCents: number
   tripIds: string[]
 }
@@ -70,7 +93,7 @@ interface CategoryResult {
   entryCount: number
 }
 
-type InvalidReason = 'invalid-km' | 'no-persons' | 'duplicate-persons' | 'odometer' | 'fixed-price'
+type InvalidReason = 'invalid-km' | 'no-persons' | 'duplicate-persons' | 'odometer' | 'fixed-price' | 'takeover'
 
 interface InvalidTrip {
   tripId: string
@@ -111,7 +134,36 @@ export function validateTripForCalc(t: TripLike): InvalidReason | null {
     if (!Number.isInteger(t.fixedPriceCents) || t.fixedPriceCents <= 0) return 'fixed-price'
     if (r.length === 0 || new Set(r).size !== r.length || r.some((id) => t.personIds.includes(id))) return 'fixed-price'
   }
+  if (t.takeovers?.length && !takeoversValid(t)) return 'takeover'
+  if (t.costSplitIds && !splitValid(t)) return 'takeover'
   return null
+}
+
+function splitValid(t: TripLike): boolean {
+  const ids = t.costSplitIds ?? []
+  return ids.length > 0 && new Set(ids).size === ids.length && ids.every(Boolean) && t.fixedPriceCents == null && !t.takeovers?.length
+}
+
+/**
+ * Übernahmen nur bei Abrechnung nach km. Zum Anteil einer Person können mehrere beitragen – zusammen
+ * höchstens ihre Kilometer; „ganzer Anteil“ nur als einzige Übernahme dieses Anteils.
+ */
+function takeoversValid(t: TripLike): boolean {
+  const list = t.takeovers ?? []
+  if (t.fixedPriceCents != null) return false
+  if (new Set(list.map((x) => `${x.fromPersonId}|${x.personId}`)).size !== list.length) return false
+  const shareKm = t.km / t.personIds.length
+  const valid = list.every((x) =>
+    x.personId && x.personId !== x.fromPersonId && t.personIds.includes(x.fromPersonId) &&
+    (x.km == null || (Number.isFinite(x.km) && x.km > 0)))
+  return valid && [...groupByFrom(list).values()].every((g) =>
+    g.some((x) => x.km == null) ? g.length === 1 : g.reduce((a, x) => a + x.km!, 0) <= shareKm + 1e-9)
+}
+
+function groupByFrom<T extends { fromPersonId: string }>(list: T[]): Map<string, T[]> {
+  const m = new Map<string, T[]>()
+  for (const x of list) m.set(x.fromPersonId, [...(m.get(x.fromPersonId) ?? []), x])
+  return m
 }
 
 /** Kern der Kostenverteilung für bereits gefilterte Fahrten und Kostenbuchungen. */
@@ -137,7 +189,7 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
   const person = (id: string) => {
     let p = personMap.get(id)
     if (!p) {
-      p = { personId: id, km: 0, tripCount: 0, perKmCents: 0, directCents: 0, fixedCents: 0, totalCents: 0, tripIds: [] }
+      p = { personId: id, km: 0, tripCount: 0, perKmCents: 0, directCents: 0, fixedCents: 0, takeoverCents: 0, totalCents: 0, tripIds: [] }
       personMap.set(id, p)
     }
     return p
@@ -146,7 +198,8 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
   // --- Kilometerbezogene Kosten ---
   const tripResults: TripResult[] = []
   let undistributedCents = 0
-  const canDistributeKm = totalKm > 0
+  // Gerechnet wird auf 0,001 km genau – kleinere Angaben zählen wie 0 km (sonst Verteilung unmöglich)
+  const canDistributeKm = valid.some((t) => Math.round(t.km * 1000) > 0)
   const tripCents = canDistributeKm
     ? allocateCents(perKmCostCents, valid.map((t) => t.km))
     : valid.map(() => 0)
@@ -181,12 +234,52 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
     const n = t.personIds.length
     const parts = allocateCents(tripCents[idx], t.personIds.map(() => 1), idx)
     const shares = t.personIds.map((pid, i) => ({ personId: pid, km: t.km / n, cents: parts[i] }))
-    tripResults.push({ tripId: t.id, km: t.km, costCents: tripCents[idx], shares })
     for (const sh of shares) {
       const p = person(sh.personId)
       p.km += sh.km
       p.perKmCents += sh.cents
     }
+    // Aufteilung: Die gewählten Personen tragen die Fahrt zu gleichen Teilen; die km bleiben
+    let split: TripResult['split']
+    if (t.costSplitIds) {
+      // Gleiche Reihenfolge wie bei den Fahrenden: Sind es dieselben Personen, landen auch die
+      // Restcents genauso – sonst entstünde eine scheinbare Aufteilung von ±1 Cent
+      const ids = [...t.personIds, ...t.costSplitIds.filter((id) => !t.personIds.includes(id))]
+      const bearers = ids.filter((id) => t.costSplitIds!.includes(id))
+      const parts = allocateCents(tripCents[idx], bearers.map(() => 1), idx)
+      const own = new Map(shares.map((s) => [s.personId, s.cents]))
+      split = ids.map((pid) => {
+        const i = bearers.indexOf(pid)
+        const cents = i >= 0 ? parts[i] : 0
+        const ownCents = own.get(pid) ?? 0
+        person(pid).takeoverCents! += cents - ownCents
+        return { personId: pid, cents, ownCents }
+      })
+    }
+    // Übernahmen: Geld wandert vom Anteil der fahrenden Person zur übernehmenden, die km bleiben
+    // Je Anteil centgenau nach km verteilt: Beiträge und der Rest, den die Person selbst trägt
+    const amounts = new Map<TripTakeover, number>()
+    for (const [from, group] of groupByFrom(t.takeovers ?? [])) {
+      const sh = shares.find((s) => s.personId === from)!
+      if (Math.round(sh.km * 1000) <= 0) {
+        // Fahrt ohne Kilometer kostet nichts; der ganze Anteil (0 €) bleibt formal übernommen
+        group.forEach((x) => amounts.set(x, x.km == null ? sh.cents : 0))
+        continue
+      }
+      const kms = group.map((x) => Math.min(x.km ?? sh.km, sh.km))
+      // Fein gerechnet (10⁻⁶ km): Anteile wie 1.234,57 km ÷ 3 sind nicht endlich – so bleibt jeder Betrag
+      // weniger als 1 Cent vom exakten Wert entfernt
+      const parts = allocateCents(sh.cents, [...kms, Math.max(0, sh.km - kms.reduce((a, b) => a + b, 0))], 0, 1_000_000)
+      group.forEach((x, i) => amounts.set(x, parts[i]))
+    }
+    const takeovers = (t.takeovers ?? []).map((x): TakeoverResult => {
+      const sh = shares.find((s) => s.personId === x.fromPersonId)!
+      const cents = amounts.get(x)!
+      person(x.personId).takeoverCents! += cents
+      person(x.fromPersonId).takeoverCents! -= cents
+      return { personId: x.personId, fromPersonId: x.fromPersonId, km: x.km != null ? Math.min(x.km, sh.km) : sh.km, whole: x.km == null || x.km >= sh.km, cents }
+    })
+    tripResults.push({ tripId: t.id, km: t.km, costCents: tripCents[idx], shares, ...(takeovers.length ? { takeovers } : {}), ...(split ? { split } : {}) })
   })
 
   // --- Direkt zugeordnete Kosten ---
@@ -209,7 +302,7 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
   const persons = [...personMap.values()].map((p) => ({
     ...p,
     km: round6(p.km),
-    totalCents: p.perKmCents + p.directCents + p.fixedCents,
+    totalCents: p.perKmCents + p.directCents + p.fixedCents + (p.takeoverCents ?? 0),
   }))
 
   // --- Kategorien ---
@@ -231,7 +324,7 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
 
   let status: DistributionStatus = 'ok'
   if (valid.length === 0) status = 'no-trips'
-  else if (totalKm === 0) status = 'zero-km'
+  else if (!canDistributeKm) status = 'zero-km'
   else if (costs.length === 0) status = 'no-costs'
 
   return {
@@ -357,7 +450,7 @@ export function buildSettlement(input: SettlementInput, options: SettlementOptio
     notices.push({
       level: 'warning',
       code: 'invalid-trips',
-      message: `${dist.invalidTrips.length} Fahrt(en) wurden wegen fehlender oder ungültiger Angaben (Kilometer, Personen, Kilometerstand) nicht berücksichtigt.`,
+      message: `${dist.invalidTrips.length} Fahrt(en) wurden wegen fehlender oder ungültiger Angaben (Kilometer, Personen, Kilometerstand, Festpreis, Übernahme) nicht berücksichtigt.`,
     })
   }
   if (dist.unassignedDirectCostIds.length > 0) {
@@ -437,6 +530,22 @@ export function buildSettlement(input: SettlementInput, options: SettlementOptio
     payments,
     odometerIssues,
   }
+}
+
+/**
+ * Wer zahlt bei einer Fahrt am Ende wie viel – nach Festpreis, Aufteilung und Übernahmen.
+ * Für die Anzeige; die Summe entspricht den Kosten der Fahrt (bzw. Festpreis + Differenz).
+ */
+export function tripPayers(t: TripResult): { personId: string; cents: number }[] {
+  const out = new Map<string, number>()
+  const add = (id: string, c: number) => out.set(id, (out.get(id) ?? 0) + c)
+  if (t.split) for (const x of t.split) add(x.personId, x.cents)
+  else for (const s of t.shares) add(s.personId, s.cents)
+  for (const x of t.takeovers ?? []) {
+    add(x.fromPersonId, -x.cents)
+    add(x.personId, x.cents)
+  }
+  return [...out].map(([personId, cents]) => ({ personId, cents })).filter((x) => x.cents !== 0)
 }
 
 /** Nimmt die Personen aus der Abrechnung und ergänzt Personen ohne Anteil (für vollständige Tabellen). */

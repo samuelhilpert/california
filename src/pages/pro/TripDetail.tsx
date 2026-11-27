@@ -3,13 +3,14 @@ import L from 'leaflet'
 import { useEffect, useMemo, useRef } from 'react'
 import { useAppData } from '../../lib/store/context'
 import type { Trip } from '../../lib/domain/types'
-import { buildSettlement } from '../../lib/domain/settlement'
+import { buildSettlement, tripPayers } from '../../lib/domain/settlement'
 import { tripNights, tripPlaces } from '../../lib/domain/stats'
 import { todayIso } from '../../lib/domain/dates'
 import { flag, placeKey, useGeocode, type Place } from '../../lib/geo'
 import { formatDateSpan, formatEuro, formatInt, formatKm } from '../../lib/format'
 import { Button, Modal } from '../../components/ui'
 import { PersonChip } from '../../components/Person'
+import { takeoverSummary } from '../../lib/tripCostText'
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#b5843f'
 
@@ -58,7 +59,9 @@ export function TripDetailModal({ trip, onClose }: { trip: Trip; onClose: () => 
     return [...m.values()]
   }, [points])
   // Kosten der Fahrt wie in der Gesamtabrechnung
-  const result = useMemo(() => buildSettlement(data, { period: { kind: 'all' }, today: todayIso() }).trips.find((x) => x.tripId === trip.id), [data, trip.id])
+  const result = useMemo(() => buildSettlement(data, { period: { kind: 'until', to: todayIso() }, today: todayIso() }).trips.find((x) => x.tripId === trip.id), [data, trip.id])
+  // Was jede Person am Ende trägt – nach Aufteilung, Übernahmen bzw. Festpreis
+  const payers = result ? tripPayers(result) : []
   const pName = new Map(data.persons.map((p) => [p.id, p.name]))
   const nights = tripNights(trip)
 
@@ -106,12 +109,25 @@ export function TripDetailModal({ trip, onClose }: { trip: Trip; onClose: () => 
           <h3 className="mb-2 text-sm font-medium text-slate-700">Dabei</h3>
           <ul className="flex flex-wrap gap-2">
             {trip.personIds.map((id) => {
-              const share = result?.shares.find((x) => x.personId === id)
+              const cents = payers.find((x) => x.personId === id)?.cents
               return (
-                <li key={id}><PersonChip id={id} label={`${pName.get(id) ?? 'Unbekannt'}${share ? ` · ${formatEuro(share.cents)}` : ''}`} /></li>
+                <li key={id}><PersonChip id={id} label={`${pName.get(id) ?? 'Unbekannt'}${result ? ` · ${formatEuro(cents ?? 0)}` : ''}`} /></li>
               )
             })}
+            {payers.filter((x) => !trip.personIds.includes(x.personId)).map((x) => (
+              <li key={x.personId}><PersonChip id={x.personId} label={`${pName.get(x.personId) ?? 'Unbekannt'} · ${formatEuro(x.cents)} (zahlt mit)`} /></li>
+            ))}
           </ul>
+          {result?.split && (
+            <p className="mt-2 text-sm text-slate-600">
+              Kosten aufgeteilt auf {result.split.filter((x) => x.cents !== 0).map((x) => `${pName.get(x.personId) ?? 'Unbekannt'} ${formatEuro(x.cents)}`).join(', ')}
+            </p>
+          )}
+          {result?.takeovers?.map((x) => (
+            <p key={`${x.fromPersonId}-${x.personId}`} className="mt-2 text-sm text-slate-600">
+              {takeoverSummary({ payer: pName.get(x.personId) ?? 'Unbekannt', from: pName.get(x.fromPersonId) ?? 'Unbekannt', km: x.whole ? undefined : x.km })}: {formatEuro(x.cents)}
+            </p>
+          ))}
           {trip.fixedPriceCents != null && (
             <p className="mt-2 text-sm text-slate-600">
               Festpreis {formatEuro(trip.fixedPriceCents)} – geht an {(trip.fixedPriceRecipientIds ?? []).map((id) => pName.get(id) ?? 'Unbekannt').join(', ')}, die dafür die Kosten der Fahrt nach km tragen.

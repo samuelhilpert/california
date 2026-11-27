@@ -12,7 +12,7 @@ import { Loading } from '../components/Loading'
 import { PersonAvatar, PersonChip } from '../components/Person'
 import { BusMark } from '../components/BusMark'
 import { validateTripForCalc } from '../lib/domain/settlement'
-import { tripNights } from '../lib/domain/stats'
+import { drivenKm, tripNights } from '../lib/domain/stats'
 
 const DETAILS_KEY = 'dashboard.detailsOpen'
 
@@ -62,6 +62,7 @@ export function DashboardPage() {
   const openTransfers = [...s.balance.transfers].sort((a, b) => Number(b.fromPersonId === me?.id || b.toPersonId === me?.id) - Number(a.fromPersonId === me?.id || a.toPersonId === me?.id))
 
   const rows = personRows(s, data.persons)
+  const driven = drivenKm(s.includedTrips)
   const catName = new Map(data.categories.map((c) => [c.id, c]))
   const recent = [...data.trips].sort((a, b) => (a.startDate === b.startDate ? b.createdAt.localeCompare(a.createdAt) : a.startDate < b.startDate ? 1 : -1)).slice(0, 5)
   const pName = new Map(data.persons.map((p) => [p.id, p.name]))
@@ -199,7 +200,7 @@ export function DashboardPage() {
                             <span className="tabular font-semibold text-slate-900">{formatEuro(r.totalCents)}</span>
                           </div>
                           <Bar value={r.totalCents} max={maxShare} />
-                          <div className="mt-1 text-xs text-slate-500 tabular">{formatKm(r.km)} anteilig · {r.tripCount} Fahrt(en){s.distributedCents > 0 && ` · ${formatPercent(r.totalCents / s.distributedCents)}`}</div>
+                          <div className="mt-1 text-xs text-slate-500 tabular">{formatKm(driven.get(r.personId) ?? 0)} gefahren · {r.tripCount} Fahrt(en){s.distributedCents > 0 && ` · ${formatPercent(r.totalCents / s.distributedCents)}`}</div>
                         </li>
                       ))}
                     </ul>

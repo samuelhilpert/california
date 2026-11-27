@@ -34,6 +34,16 @@ export interface Trip {
    */
   fixedPriceCents?: number
   fixedPriceRecipientIds?: string[]
+  /**
+   * Kostenübernahmen: Jemand zahlt den Anteil einer mitfahrenden Person ganz oder für einige km.
+   * Fahrt, Kilometer und Statistik bleiben bei den Fahrenden – nur das Geld wandert.
+   */
+  takeovers?: TripTakeover[]
+  /**
+   * Kosten gleichmäßig auf diese Personen aufteilen statt auf die Fahrenden (z. B. Werkstattfahrt für
+   * alle). Fahrt und Kilometer bleiben bei den Fahrenden. Nicht zusammen mit Übernahmen oder Festpreis.
+   */
+  costSplitIds?: string[]
   note?: string
   /** Schlüssel zur Erkennung bereits importierter Datensätze. */
   importKey?: string
@@ -41,6 +51,18 @@ export interface Trip {
   updatedAt: string
   /** E-Mail der Person, die zuletzt geändert hat. */
   updatedBy?: string
+}
+
+export interface TripTakeover {
+  /** Wer die Kosten übernimmt (muss nicht mitgefahren sein). */
+  personId: string
+  /**
+   * Mitfahrende Person, deren Anteil übernommen wird. Mehrere Personen können zum selben Anteil
+   * beitragen – zusammen höchstens dessen Kilometer.
+   */
+  fromPersonId: string
+  /** Übernommene Kilometer aus dem Anteil dieser Person; leer = ganzer Anteil (dann als einzige Übernahme). */
+  km?: number
 }
 
 export interface Category {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Expense, FuelFill, Person, Trip } from './types'
-import { costStats, dueCosts, fuelLog, kmStats, tripDays, tripNights, tripPlaces, usageStats, yearReview } from './stats'
+import { costStats, drivenKm, dueCosts, fuelLog, kmStats, tripDays, tripNights, tripPlaces, usageStats, yearReview } from './stats'
 
 const at = '2026-01-01T00:00:00.000Z'
 const trip = (id: string, startDate: string, km: number, personIds: string[], extra: Partial<Trip> = {}): Trip => ({ id, startDate, km, personIds, createdAt: at, updatedAt: at, ...extra })
@@ -15,14 +15,16 @@ describe('Pro-Statistiken', () => {
     expect(tripNights({ startDate: '2026-05-01' })).toBe(0)
   })
 
-  it('Kilometer je Monat und anteilig je Person', () => {
+  it('Kilometer je Monat und je Person (volle Strecke)', () => {
     const trips = [trip('1', '2026-01-10', 100, ['a']), trip('2', '2026-01-20', 300, ['a', 'b']), trip('3', '2026-07-01', 50, ['b']), trip('4', '2025-12-01', 999, ['a'])]
     const k = kmStats(trips, 2026, [2026])
     expect(k).toMatchObject({ trips: 3, km: 450, avgKm: 150 })
     expect(k.longest?.id).toBe('2')
     expect(k.series[0].value).toBe(400)
     expect(k.series[6].value).toBe(50)
-    expect(k.perPerson).toEqual([{ personId: 'a', km: 250, trips: 2 }, { personId: 'b', km: 200, trips: 2 }])
+    expect(k.perPerson).toEqual([{ personId: 'a', km: 400, trips: 2 }, { personId: 'b', km: 350, trips: 2 }])
+    // Gefahrene Strecke je Person: gemeinsame Fahrt (300 km) zählt bei beiden voll
+    expect(Object.fromEntries(drivenKm(trips))).toEqual({ a: 1399, b: 350 })
     // Ohne Jahr: je Jahr
     expect(kmStats(trips, null, [2025, 2026]).series.map((b) => [b.label, b.value])).toEqual([['2025', 999], ['2026', 450]])
   })
@@ -65,7 +67,7 @@ describe('Pro-Statistiken', () => {
     const r = yearReview({ trips, expenses, persons }, dueCosts(expenses, TODAY), 2026, TODAY)
     expect(r).toMatchObject({ year: 2026, km: 4220, trips: 3, nights: 20, costCents: 42000, topPlace: { name: 'Gardasee', count: 2 } })
     expect(r.longest?.id).toBe('1')
-    expect(r.topPerson).toEqual({ personId: 'a', km: 2320 })
+    expect(r.topPerson).toEqual({ personId: 'a', km: 4220 })
     expect(r.pricePerKm).toBeCloseTo(420 / 4220)
   })
 })

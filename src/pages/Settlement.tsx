@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, CalendarRange, Info } from 'lucide-react'
 import { useAppData } from '../lib/store/context'
-import { buildSettlement, personRows } from '../lib/domain/settlement'
+import { buildSettlement, personRows, tripPayers } from '../lib/domain/settlement'
 import { periodLabel, type PeriodSpec } from '../lib/domain/period'
 import { todayIso } from '../lib/domain/dates'
 import { buildSettlementWorkbook, downloadWorkbook, invalidLabel } from '../lib/io/excelExport'
@@ -13,6 +13,7 @@ import { collectYears } from '../lib/years'
 import { Loading } from '../components/Loading'
 import { BalancePanel } from '../components/BalancePanel'
 import { fixedPriceExplanation, fixedPriceSummary } from '../components/fixedPriceText'
+import { takeoverSummary } from '../lib/tripCostText'
 import { CloseSettlementButton, SettlementSnapshotList } from '../components/SettlementSnapshots'
 import { errorMessage, useFeedback } from '../components/feedback-context'
 import { PersonChip } from '../components/Person'
@@ -57,7 +58,8 @@ export function SettlementPage() {
   const tripMap = new Map(s.includedTrips.map((t) => [t.id, t]))
   const maxShare = Math.max(1, ...rows.map((r) => r.totalCents))
   const hasFixed = s.trips.some((t) => t.fixedPriceCents != null)
-  const split = s.directCostCents > 0 || hasFixed
+  const hasTakeover = s.trips.some((t) => t.takeovers?.length || t.split)
+  const split = s.directCostCents > 0 || hasFixed || hasTakeover
   const labels = { trips: periodLabel(period), costs: periodLabel(costPeriod ?? period) }
 
   const exportXlsx = () => {
@@ -141,13 +143,15 @@ export function SettlementPage() {
                   {split && <th className="hidden px-4 py-3 text-right md:table-cell">Kilometerkosten</th>}
                   {s.directCostCents > 0 && <th className="hidden px-4 py-3 text-right md:table-cell">Direktkosten</th>}
                   {hasFixed && <th className="hidden px-4 py-3 text-right md:table-cell">Festpreise</th>}
+                  {hasTakeover && <th className="hidden px-4 py-3 text-right md:table-cell" title="Aufgeteilte Fahrten und Kostenübernahmen: + trägt für andere mit, − wird mitgetragen">Aufteilung & Übernahmen</th>}
                   <th className="px-4 py-3 text-right">Kostenanteil</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => {
                   const open = openPerson === r.personId
-                  const myTrips = s.trips.filter((t) => t.shares.some((x) => x.personId === r.personId))
+                  // Fahrten, bei denen die Person gefahren ist, mitträgt (Aufteilung) oder etwas übernimmt
+                  const myTrips = s.trips.filter((t) => t.shares.some((x) => x.personId === r.personId) || t.split?.some((x) => x.personId === r.personId && x.cents !== 0) || t.takeovers?.some((x) => x.personId === r.personId))
                   const myDirect = s.directShares.filter((d) => d.personId === r.personId)
                   return (
                     <Fragment key={r.personId}>
@@ -168,11 +172,12 @@ export function SettlementPage() {
                         {split && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(r.perKmCents)}</td>}
                         {s.directCostCents > 0 && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(r.directCents)}</td>}
                         {hasFixed && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{r.fixedCents === 0 ? '–' : formatEuro(r.fixedCents)}</td>}
+                        {hasTakeover && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{!r.takeoverCents ? '–' : formatEuro(r.takeoverCents)}</td>}
                         <td className="tabular px-4 py-3 text-right text-base font-semibold text-slate-900">{formatEuro(r.totalCents)}</td>
                       </tr>
                       {open && (
                         <tr className="bg-slate-50">
-                          <td colSpan={7} className="px-4 pb-4 pt-0">
+                          <td colSpan={8} className="px-4 pb-4 pt-0">
                             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-surface">
                               <table className="w-full text-xs sm:text-sm">
                                 <thead>
@@ -188,24 +193,70 @@ export function SettlementPage() {
                                 <tbody className="divide-y divide-slate-100">
                                   {myTrips.map((t) => {
                                     const trip = tripMap.get(t.tripId)
-                                    const sh = t.shares.find((x) => x.personId === r.personId)!
+                                    const sh = t.shares.find((x) => x.personId === r.personId)
+                                    // Was zu dieser Fahrt dazugehört: Aufteilung und Übernahmen aus Sicht dieser Person
+                                    const sp = t.split?.find((x) => x.personId === r.personId && x.cents !== x.ownCents)
+                                    const tos = (t.takeovers ?? []).filter((x) => x.personId === r.personId || x.fromPersonId === r.personId)
+                                    const adjustments: { key: string; title: string; detail: string; cents: number }[] = [
+                                      ...(sp ? [{
+                                        key: 'split',
+                                        title: `Aufgeteilt auf ${(trip?.costSplitIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}`,
+                                        detail: `${formatEuro(t.costCents)} ÷ ${trip?.costSplitIds?.length ?? 1} = ${formatEuro(sp.cents)}${sp.ownCents ? ` statt ${formatEuro(sp.ownCents)} nach km` : ''}`,
+                                        cents: sp.cents - sp.ownCents,
+                                      }] : []),
+                                      ...tos.map((x) => {
+                                        const paid = x.personId === r.personId
+                                        const amount = x.whole ? 'den ganzen Anteil' : formatKm(x.km)
+                                        return {
+                                          key: `${x.fromPersonId}-${x.personId}`,
+                                          title: paid ? `Übernimmt ${amount} von ${pName.get(x.fromPersonId) ?? '?'}` : `${pName.get(x.personId) ?? '?'} übernimmt ${amount}`,
+                                          detail: `Kilometer zählen weiter bei ${pName.get(x.fromPersonId) ?? '?'}`,
+                                          cents: paid ? x.cents : -x.cents,
+                                        }
+                                      }),
+                                    ]
+                                    const end = (sh?.cents ?? 0) + adjustments.reduce((a, x) => a + x.cents, 0)
                                     return (
-                                      <tr key={t.tripId}>
-                                        <td className="whitespace-nowrap px-3 py-2">{formatDate(trip?.startDate)}</td>
-                                        <td className="px-3 py-2 text-slate-600">
-                                          {[trip?.from, trip?.to].filter(Boolean).join(' → ') || '–'}
-                                          {sh.fixed && (
-                                            <div className="text-xs">
-                                              {sh.fixed === 'recipient' && `Gastfahrt ${(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}: `}
-                                              {fixedPriceExplanation({ role: sh.fixed, km: t.km, tripCostCents: t.costCents, fixedPriceCents: t.fixedPriceCents!, splitBy: t.shares.filter((x) => x.fixed === sh.fixed).length })}
-                                            </div>
-                                          )}
-                                        </td>
-                                        <td className="tabular px-3 py-2 text-right">{formatKm(t.km)}</td>
-                                        <td className="px-3 py-2 text-right" title={t.shares.map((x) => pName.get(x.personId)).join(', ')}>{t.shares.length}</td>
-                                        <td className="tabular px-3 py-2 text-right">{sh.fixed === 'recipient' ? '–' : formatKm(sh.km)}</td>
-                                        <td className="tabular px-3 py-2 text-right font-medium">{formatEuro(sh.cents)}</td>
-                                      </tr>
+                                      <Fragment key={t.tripId}>
+                                        <tr className={clsx(adjustments.length > 0 && 'border-b-0')}>
+                                          <td className="whitespace-nowrap px-3 py-2">{formatDate(trip?.startDate)}</td>
+                                          <td className="px-3 py-2 text-slate-600">
+                                            {[trip?.from, trip?.to].filter(Boolean).join(' → ') || '–'}
+                                            {!sh && <span className="ml-1.5 text-xs">(nicht gefahren)</span>}
+                                            {sh?.fixed && (
+                                              <div className="text-xs">
+                                                {sh.fixed === 'recipient' && `Gastfahrt ${(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}: `}
+                                                {fixedPriceExplanation({ role: sh.fixed, km: t.km, tripCostCents: t.costCents, fixedPriceCents: t.fixedPriceCents!, splitBy: t.shares.filter((x) => x.fixed === sh.fixed).length })}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td className="tabular px-3 py-2 text-right">{formatKm(t.km)}</td>
+                                          <td className="px-3 py-2 text-right" title={t.shares.map((x) => pName.get(x.personId)).join(', ')}>{t.shares.filter((x) => x.fixed !== 'recipient').length}</td>
+                                          <td className="tabular px-3 py-2 text-right">{!sh || sh.fixed === 'recipient' ? '–' : formatKm(sh.km)}</td>
+                                          <td className="tabular px-3 py-2 text-right">{sh ? formatEuro(sh.cents) : '–'}</td>
+                                        </tr>
+                                        {adjustments.map((a) => (
+                                          <tr key={a.key} className="border-b-0 text-slate-600">
+                                            <td />
+                                            <td className="py-1 pl-3 pr-3" colSpan={4}>
+                                              <div className="flex items-start gap-1.5 border-l-2 border-accent-500/60 pl-2">
+                                                <span>
+                                                  {a.title}
+                                                  <span className="block text-xs text-slate-500">{a.detail}</span>
+                                                </span>
+                                              </div>
+                                            </td>
+                                            <td className="tabular px-3 py-1 text-right">{a.cents > 0 ? '+' : '−'}{formatEuro(Math.abs(a.cents))}</td>
+                                          </tr>
+                                        ))}
+                                        {adjustments.length > 0 && (
+                                          <tr>
+                                            <td />
+                                            <td className="px-3 pb-2 pt-1" colSpan={4}><span className="border-l-2 border-accent-500/60 pl-2 font-medium text-slate-900">Trägt für diese Fahrt</span></td>
+                                            <td className="tabular px-3 pb-2 pt-1 text-right font-semibold text-slate-900">{formatEuro(end)}</td>
+                                          </tr>
+                                        )}
+                                      </Fragment>
                                     )
                                   })}
                                   {myDirect.map((d) => {
@@ -244,6 +295,7 @@ export function SettlementPage() {
                   {split && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(rows.reduce((a, r) => a + r.perKmCents, 0))}</td>}
                   {s.directCostCents > 0 && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(rows.reduce((a, r) => a + r.directCents, 0))}</td>}
                   {hasFixed && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(rows.reduce((a, r) => a + r.fixedCents, 0))}</td>}
+                  {hasTakeover && <td className="tabular hidden px-4 py-3 text-right md:table-cell">{formatEuro(rows.reduce((a, r) => a + (r.takeoverCents ?? 0), 0))}</td>}
                   <td className="tabular px-4 py-3 text-right font-semibold">{formatEuro(s.distributedCents)}</td>
                 </tr>
               </tfoot>
@@ -258,7 +310,7 @@ export function SettlementPage() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card padded={false} className="lg:col-span-3">
-          <div className="p-5 pb-3"><CardTitle sub="Kilometer × Kilometerpreis, aufgeteilt auf die Beteiligten">Aufschlüsselung nach Fahrten</CardTitle></div>
+          <div className="p-5 pb-3"><CardTitle sub="Kilometer × Kilometerpreis – je Person, was sie am Ende trägt">Aufschlüsselung nach Fahrten</CardTitle></div>
           {s.trips.length === 0 && s.invalidTrips.length === 0 ? (
             <EmptyState title="Keine Fahrten im Zeitraum" />
           ) : (
@@ -292,8 +344,20 @@ export function SettlementPage() {
                         </td>
                         <td className="px-4 py-2.5">
                           <div className="flex flex-wrap gap-1">
-                            {t.shares.map((x) => <PersonChip key={x.personId} id={x.personId} label={`${pName.get(x.personId) ?? '?'} ${formatEuro(x.cents)}`} />)}
+                            {/* Endbeträge – nach Aufteilung, Übernahmen bzw. Festpreis; die Zeilen darunter erklären sie */}
+                            {[...(trip?.personIds ?? []).filter((id) => !tripPayers(t).some((x) => x.personId === id)).map((personId) => ({ personId, cents: 0 })), ...tripPayers(t)]
+                              .map((x) => <PersonChip key={x.personId} id={x.personId} label={`${pName.get(x.personId) ?? '?'} ${formatEuro(x.cents)}`} />)}
                           </div>
+                          {t.split && (
+                            <div className="mt-1 text-xs text-slate-500">
+                              Aufgeteilt: {formatEuro(t.costCents)} ÷ {t.split.filter((x) => x.cents !== 0).length} · gefahren: {(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}
+                            </div>
+                          )}
+                          {t.takeovers?.map((x) => (
+                            <div key={`${x.fromPersonId}-${x.personId}`} className="mt-1 text-xs text-slate-500">
+                              {takeoverSummary({ payer: pName.get(x.personId) ?? '?', from: pName.get(x.fromPersonId) ?? '?', km: x.whole ? undefined : x.km })}: {formatEuro(x.cents)}
+                            </div>
+                          ))}
                         </td>
                       </tr>
                     )

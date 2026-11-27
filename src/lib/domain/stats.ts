@@ -7,6 +7,13 @@ import { validateTripForCalc, type SettlementInput } from './settlement'
 import { expandExpenses } from './recurrence'
 import { addDays, daysBetween, daysInMonth, toIso } from './dates'
 
+/** Gefahrene Strecke je Person: volle km jeder gültigen Fahrt, gemeinsame Fahrten zählen bei allen. */
+export function drivenKm(trips: Trip[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const t of validTrips(trips)) for (const id of t.personIds) m.set(id, (m.get(id) ?? 0) + t.km)
+  return m
+}
+
 /** Fahrten, die auch in der Abrechnung zählen. */
 export function validTrips(trips: Trip[]): Trip[] {
   return trips.filter((t) => validateTripForCalc(t) == null)
@@ -71,7 +78,10 @@ interface KmStats {
   longest?: Trip
   /** Kilometer je Monat (mit Jahr) bzw. je Jahr (ohne Jahr). */
   series: Bucket[]
-  /** Anteilige Kilometer je Person (Fahrt-km ÷ Anzahl Beteiligte) – wie in der Abrechnung. */
+  /**
+   * Gefahrene Kilometer je Person: volle Strecke jeder Fahrt, gemeinsame Fahrten zählen bei allen.
+   * (Die Abrechnung rechnet dagegen anteilig – dort sind die km Grundlage der Kosten.)
+   */
   perPerson: { personId: string; km: number; trips: number }[]
 }
 
@@ -82,7 +92,7 @@ export function kmStats(trips: Trip[], year: number | null, years: number[]): Km
   for (const t of list) {
     for (const id of t.personIds) {
       const p = per.get(id) ?? { km: 0, trips: 0 }
-      p.km += t.km / t.personIds.length
+      p.km += t.km
       p.trips++
       per.set(id, p)
     }

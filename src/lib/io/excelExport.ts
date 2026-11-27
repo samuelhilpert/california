@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx'
 import type { Category, Expense, FuelFill, IsoDate, Person, Trip } from '../domain/types'
 import { personRows, type Settlement } from '../domain/settlement'
 import { describeRecurrence } from '../domain/recurrence'
+import { takeoverSummary } from '../tripCostText'
 
 const EUR = '#,##0.00 "€"'
 const KM = '#,##0.0'
@@ -46,16 +47,18 @@ function tripsSheet(trips: Trip[], persons: Person[]): XLSX.WorkSheet {
   const pm = new Map(persons.map((p) => [p.id, p]))
   const sorted = [...trips].sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0))
   const rows: CellValue[][] = [
-    ['Von', 'Bis', 'Startort', 'Zielort', 'Zwischenstationen', 'Kilometerstand Anfang', 'Kilometerstand Ende', 'gefahrene Kilometer', 'Wer', 'Anzahl Personen', 'Festpreis', 'Festpreis an', 'Notiz'],
+    ['Von', 'Bis', 'Startort', 'Zielort', 'Zwischenstationen', 'Kilometerstand Anfang', 'Kilometerstand Ende', 'gefahrene Kilometer', 'Wer', 'Anzahl Personen', 'Festpreis', 'Festpreis an', 'Kostenübernahme', 'Notiz'],
     ...sorted.map((t) => [
       date(t.startDate), date(t.endDate), t.from ?? null, t.to ?? null, t.stops?.join(', ') ?? null,
       t.odoStart ?? null, t.odoEnd ?? null, km(t.km), names(t.personIds, pm), t.personIds.length,
-      t.fixedPriceCents != null ? eur(t.fixedPriceCents) : null, t.fixedPriceRecipientIds ? names(t.fixedPriceRecipientIds, pm) : null, t.note ?? null,
+      t.fixedPriceCents != null ? eur(t.fixedPriceCents) : null, t.fixedPriceRecipientIds ? names(t.fixedPriceRecipientIds, pm) : null,
+      t.takeovers?.length ? t.takeovers.map((x) => takeoverSummary({ payer: names([x.personId], pm), from: names([x.fromPersonId], pm), km: x.km })).join('; ') : null,
+      t.note ?? null,
     ]),
     [],
-    ['Summe', null, null, null, null, null, null, km(sorted.reduce((s, t) => s + t.km, 0)), null, null, null, null, `${sorted.length} Fahrten`],
+    ['Summe', null, null, null, null, null, null, km(sorted.reduce((s, t) => s + t.km, 0)), null, null, null, null, null, `${sorted.length} Fahrten`],
   ]
-  return sheet(rows, [12, 12, 18, 18, 28, 20, 20, 18, 30, 15, 12, 24, 30])
+  return sheet(rows, [12, 12, 18, 18, 28, 20, 20, 18, 30, 15, 12, 24, 34, 30])
 }
 
 function expensesSheet(expenses: Expense[], categories: Category[], persons: Person[]): XLSX.WorkSheet {
@@ -156,11 +159,11 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
 
   // Personenanteile
   const personSheet: CellValue[][] = [
-    ['Person', 'Status', 'Fahrten', 'Anteilige Kilometer', 'Anteil Kilometerkosten', 'Anteil Direktkosten', 'Festpreis-Fahrten (Gast: Festpreis, Empfänger: Differenz)', 'Kostenanteil gesamt'],
-    ...rows.map((r) => [r.name, r.active ? 'aktiv' : 'deaktiviert', r.tripCount, km(r.km), eur(r.perKmCents), eur(r.directCents), eur(r.fixedCents ?? 0), eur(r.totalCents)]),
-    ['Summe', null, null, km(rows.reduce((a, r) => a + r.km, 0)), eur(rows.reduce((a, r) => a + r.perKmCents, 0)), eur(rows.reduce((a, r) => a + r.directCents, 0)), eur(rows.reduce((a, r) => a + (r.fixedCents ?? 0), 0)), eur(s.distributedCents)],
+    ['Person', 'Status', 'Fahrten', 'Anteilige Kilometer', 'Anteil Kilometerkosten', 'Anteil Direktkosten', 'Festpreis-Fahrten (Gast: Festpreis, Empfänger: Differenz)', 'Aufteilung & Übernahmen (+ trägt für andere mit, − wird mitgetragen)', 'Kostenanteil gesamt'],
+    ...rows.map((r) => [r.name, r.active ? 'aktiv' : 'deaktiviert', r.tripCount, km(r.km), eur(r.perKmCents), eur(r.directCents), eur(r.fixedCents ?? 0), eur(r.takeoverCents ?? 0), eur(r.totalCents)]),
+    ['Summe', null, null, km(rows.reduce((a, r) => a + r.km, 0)), eur(rows.reduce((a, r) => a + r.perKmCents, 0)), eur(rows.reduce((a, r) => a + r.directCents, 0)), eur(rows.reduce((a, r) => a + (r.fixedCents ?? 0), 0)), eur(rows.reduce((a, r) => a + (r.takeoverCents ?? 0), 0)), eur(s.distributedCents)],
   ]
-  XLSX.utils.book_append_sheet(wb, sheet(personSheet, [22, 12, 10, 20, 22, 20, 26, 20]), 'Personenanteile')
+  XLSX.utils.book_append_sheet(wb, sheet(personSheet, [22, 12, 10, 20, 22, 20, 26, 26, 20]), 'Personenanteile')
 
   // Ausgleich
   const bal = s.balance
@@ -190,6 +193,17 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
           : [null, null, null, null, null, null, null, pm.get(sh.personId)?.name ?? 'Unbekannt', km(sh.km), eur(sh.cents)],
       )
     })
+    if (tr.split) {
+      tripRows.push([null, null, null, null, null, null, null, `Aufgeteilt auf ${names(tr.split.filter((x) => x.cents !== 0).map((x) => x.personId), pm)}`])
+      for (const x of tr.split) {
+        if (x.cents !== x.ownCents) tripRows.push([null, null, null, null, null, null, null, `${names([x.personId], pm)} (Aufteilung)`, null, eur(x.cents - x.ownCents)])
+      }
+    }
+    for (const x of tr.takeovers ?? []) {
+      const who = takeoverSummary({ payer: names([x.personId], pm), from: names([x.fromPersonId], pm), km: x.whole ? undefined : x.km })
+      tripRows.push([null, null, null, null, null, null, null, who, null, eur(x.cents)])
+      tripRows.push([null, null, null, null, null, null, null, `${pm.get(x.fromPersonId)?.name ?? 'Unbekannt'} (übernommen)`, null, eur(-x.cents)])
+    }
   }
   tripRows.push([], ['Summe', null, null, km(s.totalKm), eur(s.trips.reduce((a, t) => a + t.costCents, 0))])
   if (s.invalidTrips.length) {
@@ -250,6 +264,7 @@ export function invalidLabel(reason: string): string {
     case 'duplicate-persons': return 'Person doppelt eingetragen'
     case 'odometer': return 'Kilometerstand Ende kleiner als Anfang'
     case 'fixed-price': return 'Festpreis ohne gültige Empfänger'
+    case 'takeover': return 'Ungültige Aufteilung oder Kostenübernahme'
     default: return reason
   }
 }

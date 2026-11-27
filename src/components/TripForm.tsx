@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { useMemo, useState } from 'react'
-import { ArrowRight, Calculator } from 'lucide-react'
-import type { Person, SettlementSnapshot, Trip } from '../lib/domain/types'
+import { ArrowRight, Calculator, HandCoins, Plus, Trash2, Users } from 'lucide-react'
+import type { Person, SettlementSnapshot, Trip, TripTakeover } from '../lib/domain/types'
 import { findSimilarTrips } from '../lib/domain/tripChecks'
 import { inRange, resolvePeriod } from '../lib/domain/period'
 import { parseEuroInput, parseNumberInput } from '../lib/domain/money'
@@ -11,6 +11,7 @@ import { todayIso } from '../lib/domain/dates'
 import { centsToInput, formatDate, formatEuro, formatInt, formatKm, numberToInput } from '../lib/format'
 import { Button, Disclosure, Field, Input, Modal, Notice, Select, Textarea } from './ui'
 import { PersonMultiSelect } from './PersonMultiSelect'
+import { CostPreview } from './TripCost'
 import { errorMessage, useFeedback } from './feedback-context'
 import { useAppData, useMyPerson, useProMode } from '../lib/store/context'
 
@@ -69,6 +70,20 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   const paidBefore = trip ? payments.find((p) => p.tripId === trip.id) : undefined
   const [guestPaid, setGuestPaid] = useState(paidBefore != null)
   const [guestPaidTo, setGuestPaidTo] = useState(paidBefore?.toPersonId ?? '')
+  // Kosten anders verteilen: aufteilen auf gewählte Personen oder Anteile übernehmen (ganz oder einige km)
+  const [costMode, setCostMode] = useState<'drivers' | 'split' | 'takeover'>(init?.costSplitIds ? 'split' : init?.takeovers?.length ? 'takeover' : 'drivers')
+  const [splitIds, setSplitIds] = useState<string[]>(init?.costSplitIds ?? [])
+  // Je Zeile ein Beitrag: Wer zahlt wie viele km (leer = ganzer Anteil) von wessen Anteil
+  type TakeoverRow = { key: number; payer: string; from: string; km: string }
+  const [takeovers, setTakeovers] = useState<TakeoverRow[]>(
+    (init?.takeovers ?? []).map((x, i) => ({ key: i, payer: x.personId, from: x.fromPersonId, km: numberToInput(x.km) })),
+  )
+  const addTakeover = () => setTakeovers((rows) => [...rows, { key: Math.max(0, ...rows.map((r) => r.key + 1)), payer: '', from: personIds[0] ?? '', km: '' }])
+  // Was eine Zeile tatsächlich bedeutet – Anzeige und Speichern nutzen beide genau das: Fährt die gewählte
+  // Person nicht mehr mit, gilt die erste fahrende; wer zahlt, kann nicht die Person selbst sein.
+  const rowFrom = (t: TakeoverRow) => (personIds.includes(t.from) ? t.from : (personIds[0] ?? ''))
+  const rowPayer = (t: TakeoverRow) => (t.payer === rowFrom(t) ? '' : t.payer)
+  const setTakeover = (key: number, v: Partial<TakeoverRow>) => setTakeovers((rows) => rows.map((r) => (r.key === key ? { ...r, ...v } : r)))
   const [note, setNote] = useState(init?.note ?? '')
   const [moreOpen, setMoreOpen] = useState(!!(init?.from || init?.to || init?.note || init?.stops?.length))
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -89,6 +104,13 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   // Ohne Auswahl: an den ersten Empfänger
   const paidTo = guestPaidTo || recipients[0] || ''
 
+  const chooseCostMode = (mode: typeof costMode) => {
+    // Aufteilen: vorbelegt mit den Fahrenden und allen aktiven Mitgliedern (typisch: Werkstattfahrt)
+    if (mode === 'takeover' && takeovers.length === 0) addTakeover()
+    if (mode === 'split' && splitIds.length === 0) setSplitIds([...new Set([...personIds, ...persons.filter((p) => p.active && p.email).map((p) => p.id)])])
+    setCostMode(mode)
+  }
+
   const closedIn = settlements.filter((st) => st.period.kind !== 'all' && startDate && inRange(startDate, resolvePeriod(st.period)))
 
   const buildDraft = (): { draft: TripDraft; parseErrors: FieldErrors } => {
@@ -97,6 +119,22 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
     else if (fixed && fixedCents == null) parseErrors.fixedPriceCents = 'Bitte einen gültigen Betrag eingeben, z. B. 100,00.'
     if (fixed && recipients.length === 0) parseErrors.fixedPriceRecipientIds = 'Bitte mindestens eine Person wählen, die den Festpreis bekommt.'
     if (fixed && guestPaid && (!paidTo || personIds.includes(paidTo))) parseErrors.guestPaidTo = 'Bitte angeben, an wen der Gast bezahlt hat.'
+    if (costMode === 'split' && !fixed && splitIds.length === 0) parseErrors.costSplitIds = 'Bitte mindestens eine Person wählen, auf die die Kosten aufgeteilt werden.'
+    const takeoverList: TripTakeover[] = []
+    if (costMode === 'takeover' && !fixed) {
+      for (const t of takeovers) {
+        const from = rowFrom(t)
+        const payer = rowPayer(t)
+        if (!payer) {
+          parseErrors.takeovers = 'Bitte in jeder Zeile wählen, wer zahlt.'
+          continue
+        }
+        const kmPart = t.km.trim() ? parseNumberInput(t.km) : undefined
+        if (kmPart === null) parseErrors.takeovers = 'Bitte eine Zahl eingeben, z. B. 250.'
+        takeoverList.push({ personId: payer, fromPersonId: from, ...(kmPart != null ? { km: kmPart } : {}) })
+      }
+      if (takeoverList.length === 0 && !parseErrors.takeovers) parseErrors.takeovers = 'Bitte mindestens einen Beitrag eintragen.'
+    }
     if (kmOnly) {
       if (manual === null) parseErrors.km = 'Bitte eine Zahl eingeben, z. B. 125 oder 12,5.'
     } else {
@@ -121,6 +159,8 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
         personIds,
         fixedPriceCents: fixed ? (fixedCents ?? NaN) : undefined,
         fixedPriceRecipientIds: fixed ? recipients : undefined,
+        takeovers: takeoverList.length ? takeoverList : undefined,
+        costSplitIds: costMode === 'split' && !fixed ? splitIds : undefined,
         note: note || undefined,
       },
       parseErrors,
@@ -293,6 +333,76 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
             </>
           )}
         </div>
+
+        {!fixed && personIds.length > 0 && (
+          <div className="grid gap-4 rounded-xl border border-slate-200 p-4">
+            <label className="flex items-start gap-2 text-sm text-slate-800">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-700" checked={costMode !== 'drivers'} onChange={(e) => chooseCostMode(e.target.checked ? 'split' : 'drivers')} />
+              <span>
+                <span className="font-medium">Kosten anders verteilen</span>
+                <span className="block text-xs text-slate-500">Aufteilen (z. B. Werkstattfahrt für alle) oder Anteile übernehmen. Nur das Geld wandert – die Fahrt und die Kilometer bleiben bei denen, die gefahren sind.</span>
+              </span>
+            </label>
+            {costMode !== 'drivers' && (
+              <div className="grid gap-4">
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Art der Verteilung">
+                  {([['split', Users, 'Aufteilen auf …', 'gleichmäßig auf gewählte Personen'], ['takeover', HandCoins, 'Anteile übernehmen', 'ganz oder für einige km']] as const).map(([mode, Icon, title, sub]) => (
+                    <button key={mode} type="button" role="radio" aria-checked={costMode === mode} onClick={() => chooseCostMode(mode)}
+                      className={clsx('flex items-start gap-2 rounded-lg px-3 py-2 text-left', costMode === mode ? 'bg-surface shadow-sm' : 'text-slate-600 hover:text-slate-900')}>
+                      <Icon className={clsx('mt-0.5 h-4 w-4 shrink-0', costMode === mode ? 'text-accent-700' : 'text-slate-500')} aria-hidden />
+                      <span>
+                        <span className="block text-sm font-medium">{title}</span>
+                        <span className="block text-xs text-slate-500">{sub}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {costMode === 'split' ? (
+                  <Field label="Wer teilt sich die Kosten?" error={errors.costSplitIds} hint="Zu gleichen Teilen – auch Personen, die nicht mitgefahren sind.">
+                    <PersonMultiSelect persons={persons} value={splitIds} onChange={setSplitIds} invalid={!!errors.costSplitIds} label="Personen, die sich die Kosten teilen" />
+                  </Field>
+                ) : (
+                  <div className="grid gap-2">
+                    {takeovers.map((t) => {
+                      const from = rowFrom(t)
+                      const payer = rowPayer(t)
+                      return (
+                        <div key={t.key} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm text-slate-600">
+                          <Select aria-label="Wer zahlt" value={payer} onChange={(e) => setTakeover(t.key, { payer: e.target.value })} invalid={!!errors.takeovers && !payer} className="w-36! bg-surface">
+                            <option value="">Wer zahlt?</option>
+                            {persons.filter((p) => p.id !== from && (p.active || p.id === payer)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          </Select>
+                          <span>übernimmt</span>
+                          <Input aria-label="Kilometer (leer = ganzer Anteil)" inputMode="decimal" value={t.km} onChange={(e) => setTakeover(t.key, { km: e.target.value })} suffix="km" placeholder="alle" className="w-28! bg-surface" />
+                          <span>von</span>
+                          {personIds.length === 1 ? (
+                            <span className="font-medium text-slate-900">{persons.find((p) => p.id === from)?.name ?? 'Unbekannt'}</span>
+                          ) : (
+                            <Select aria-label="Von wessen Anteil" value={from} onChange={(e) => setTakeover(t.key, { from: e.target.value })} className="w-36! bg-surface">
+                              {personIds.map((id) => <option key={id} value={id}>{persons.find((p) => p.id === id)?.name ?? 'Unbekannt'}</option>)}
+                            </Select>
+                          )}
+                          <Button variant="danger-ghost" size="icon" className="ml-auto" aria-label="Beitrag entfernen" onClick={() => setTakeovers((rows) => rows.filter((r) => r.key !== t.key))}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      )
+                    })}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={addTakeover}>Beitrag hinzufügen</Button>
+                      {km != null && km > 0 && <span className="text-xs text-slate-500">Anteil je Fahrende/r: {formatKm(km / personIds.length)}</span>}
+                    </div>
+                    <p className="text-xs text-slate-500">Leeres km-Feld = ganzer Anteil. Mehrere können zum selben Anteil beitragen – zusammen höchstens dessen Kilometer.</p>
+                    {errors.takeovers && <p className="text-sm text-red-600" role="alert">{errors.takeovers}</p>}
+                  </div>
+                )}
+
+                <CostPreview draft={buildDraft().draft} tripId={trip?.id} />
+              </div>
+            )}
+          </div>
+        )}
 
         <Disclosure label="Weitere Angaben (Strecke, Notiz)" open={moreOpen} onToggle={setMoreOpen}>
           <div className="grid gap-4">

@@ -67,33 +67,3 @@ export function daysBetween(a: IsoDate, b: IsoDate): number {
 export function maxDate(a: IsoDate, b: IsoDate): IsoDate {
   return a > b ? a : b
 }
-
-/** Excel-Seriennummer → ISO-Datum (1900- oder 1904-Datumssystem). */
-export function excelSerialToIso(serial: number, date1904 = false): IsoDate | null {
-  if (!Number.isFinite(serial) || serial <= 0) return null
-  const whole = Math.floor(serial)
-  // 1900-System: Tag 1 = 1900-01-01, Excel kennt fälschlich den 29.02.1900 (Tag 60).
-  let days: number
-  let base: number
-  if (date1904) {
-    base = Date.UTC(1904, 0, 1)
-    days = whole
-  } else {
-    base = Date.UTC(1899, 11, 31)
-    days = whole > 59 ? whole - 1 : whole
-  }
-  const d = new Date(base + days * 86400000)
-  return toIso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
-}
-
-/** Deutsche Datumsangabe ("29.12.2025", "29.12.25", "2025-12-29") → ISO. */
-export function parseGermanDate(input: string): IsoDate | null {
-  const s = input.trim()
-  if (isIsoDate(s)) return s
-  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/.exec(s)
-  if (!m) return null
-  let y = Number(m[3])
-  if (m[3].length === 2) y += 2000
-  const iso = toIso(y, Number(m[2]), Number(m[1]))
-  return isIsoDate(iso) ? iso : null
-}

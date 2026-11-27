@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { BarChart3, CalendarDays, CalendarRange, Fuel, Trophy, Gauge, Map as MapIcon, Moon, PartyPopper, Route as RouteIcon, Sparkles, Wallet } from 'lucide-react'
+import { BarChart3, CalendarDays, UserRound, CalendarRange, Fuel, Trophy, Gauge, Map as MapIcon, Moon, PartyPopper, Route as RouteIcon, Sparkles, Wallet } from 'lucide-react'
 import { useAppData, useProMode } from '../../lib/store/context'
 import { todayIso } from '../../lib/domain/dates'
 import { availableYears, costStats, dueCosts, fuelLog, kmStats, personName, tripNights, usageStats, validTrips } from '../../lib/domain/stats'
@@ -14,14 +14,16 @@ import { FuelTab } from './FuelTab'
 import { LeasingCard } from './LeasingCard'
 import { AchievementsTab } from './AchievementsTab'
 import { CalendarTab } from './CalendarTab'
+import { MyTripsTab } from './MyTripsTab'
 import { personColor, personSlot } from '../../lib/personColors'
 
 const MapTab = lazy(() => import('./MapTab').then((m) => ({ default: m.MapTab })))
 
-type ProTab = 'statistik' | 'kalender' | 'tanken' | 'karte' | 'rueckblick' | 'erfolge'
+type ProTab = 'statistik' | 'meine' | 'kalender' | 'tanken' | 'karte' | 'rueckblick' | 'erfolge'
 
 const TABS: { tab: ProTab; to: string; label: string; short: string; icon: typeof BarChart3 }[] = [
   { tab: 'statistik', to: '/pro', label: 'Statistik', short: 'Statistik', icon: BarChart3 },
+  { tab: 'meine', to: '/pro/meine', label: 'Meine Fahrten', short: 'Meine', icon: UserRound },
   { tab: 'kalender', to: '/pro/kalender', label: 'Kalender', short: 'Kalender', icon: CalendarRange },
   { tab: 'tanken', to: '/pro/tanken', label: 'Tankbuch', short: 'Tanken', icon: Fuel },
   { tab: 'karte', to: '/pro/karte', label: 'Karte & Länder', short: 'Karte', icon: MapIcon },
@@ -72,6 +74,7 @@ export function ProPage({ tab }: { tab: ProTab }) {
       </div>
 
       {tab === 'statistik' && <StatsTab year={year} years={years} today={today} />}
+      {tab === 'meine' && <MyTripsTab year={year} years={years} today={today} />}
       {tab === 'kalender' && <CalendarTab />}
       {tab === 'tanken' && <FuelTab year={year} />}
       {tab === 'karte' && <Suspense fallback={<Loading />}><MapTab year={year} /></Suspense>}
@@ -143,7 +146,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
             <ColumnChart data={k.series} format={(v) => formatKm(Math.round(v))} formatAxis={compactKm} label={`Kilometer je ${periodWord}`} />
           </Card>
           <Card>
-            <CardTitle sub="Anteilig: Fahrt-km ÷ Beteiligte">Je Person</CardTitle>
+            <CardTitle sub="Volle Strecke – gemeinsame Fahrten zählen bei allen">Je Person</CardTitle>
             <BarList rows={k.perPerson.map((p) => ({ key: p.personId, label: name(p.personId), value: p.km, sub: `${p.trips} Fahrt(en)`, color: pc(p.personId) }))} format={(v) => formatKm(Math.round(v))} />
             {k.longest && (
               <p className="mt-4 border-t border-slate-100 pt-3 text-sm text-slate-600">
