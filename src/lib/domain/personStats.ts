@@ -4,7 +4,7 @@
  * Kosten je Fahrt stammen aus derselben Abrechnung wie die Summen und ergeben zusammen genau den Anteil.
  */
 import { buildSettlement, tripPayers, type Distribution, type SettlementInput } from './settlement'
-import { tripNights } from './stats'
+import { tripDestinations, tripNights } from './stats'
 import type { IsoDate, Trip } from './types'
 import type { PeriodSpec } from './period'
 
@@ -122,7 +122,7 @@ export function personOverview(input: SettlementInput, personId: string, year: n
     coveredForOthersCents,
     coveredByOthersCents,
     series,
-    destinations: count(driven.map((t) => t.to?.trim()).filter((x): x is string => !!x)).slice(0, 5).map(([name, n]) => ({ name, count: n })),
+    destinations: count(driven.flatMap(tripDestinations)).slice(0, 5).map(([name, n]) => ({ name, count: n })),
     companions: count(driven.flatMap((t) => t.personIds.filter((id) => id !== personId))).map(([id, n]) => ({ personId: id, count: n })),
     longest: driven.reduce<Trip | undefined>((m, t) => (!m || t.km > m.km ? t : m), undefined),
   }

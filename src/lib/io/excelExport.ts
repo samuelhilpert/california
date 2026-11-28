@@ -3,6 +3,7 @@ import type { Category, Expense, FuelFill, IsoDate, Person, Trip } from '../doma
 import { personRows, type Settlement } from '../domain/settlement'
 import { describeRecurrence } from '../domain/recurrence'
 import { takeoverSummary } from '../tripCostText'
+import { fullRoute } from '../tripRoute'
 
 const EUR = '#,##0.00 "€"'
 const KM = '#,##0.0'
@@ -185,7 +186,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
   const tripRows: CellValue[][] = [['Datum', 'Bis', 'Strecke', 'Kilometer', 'Fahrtkosten', 'Festpreis', 'Beteiligte', 'Person', 'Anteilige km', 'Anteil']]
   for (const tr of s.trips) {
     const t = tripMap.get(tr.tripId)
-    const route = [t?.from, t?.to].filter(Boolean).join(' → ')
+    const route = t ? fullRoute(t) : undefined
     tr.shares.forEach((sh, i) => {
       tripRows.push(
         i === 0

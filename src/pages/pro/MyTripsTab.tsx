@@ -5,13 +5,14 @@ import { useAppData, useMyPerson } from '../../lib/store/context'
 import { personOverview, type PersonTripRow } from '../../lib/domain/personStats'
 import type { Trip } from '../../lib/domain/types'
 import { personName } from '../../lib/domain/stats'
+import { goalSuffix, tripRoute } from '../../lib/tripRoute'
 import { personColor, personSlot } from '../../lib/personColors'
 import { formatDate, formatEuro, formatInt, formatKm, formatPricePerKm } from '../../lib/format'
 import { Badge, Card, CardTitle, EmptyState, Select, Stat } from '../../components/ui'
 import { BarList, ColumnChart } from '../../components/charts'
 
 const compactEuro = (cents: number) => (cents >= 1_000_000 ? `${Math.round(cents / 100_000)}k €` : `${formatInt(Math.round(cents / 100))} €`)
-const route = (t: Trip) => [t.from, t.to].filter(Boolean).join(' → ') || '–'
+const route = (t: Trip) => tripRoute(t)?.title ?? '–'
 const signed = (cents: number) => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${formatEuro(Math.abs(cents))}`
 
 /** Persönliche Statistik: eigene Fahrten, Kilometer, Nächte und Kostenanteil – auch Fahrten, bei denen man nur mitzahlt. */
@@ -39,7 +40,7 @@ export function MyTripsTab({ year, years, today }: { year: number | null; years:
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Fahrten" icon={<RouteIcon className="h-4 w-4" />} value={formatInt(o.tripCount)} sub={o.longest ? `längste ${formatKm(o.longest.km)}${o.longest.to ? ` nach ${o.longest.to}` : ''}` : undefined} />
+            <Stat label="Fahrten" icon={<RouteIcon className="h-4 w-4" />} value={formatInt(o.tripCount)} sub={o.longest ? `längste ${formatKm(o.longest.km)}${goalSuffix(o.longest)}` : undefined} />
             <Stat label="Kilometer" icon={<Gauge className="h-4 w-4" />} value={formatKm(Math.round(o.km))} sub="volle Strecke jeder Fahrt" />
             <Stat label="Nächte im Bus" icon={<Moon className="h-4 w-4" />} value={formatInt(o.nights)} />
             <Stat label="Kostenanteil" icon={<Wallet className="h-4 w-4" />} value={formatEuro(o.shareCents)} sub={o.km > 0 ? `Ø ${formatPricePerKm(o.shareCents / 100 / o.km)} gefahren` : undefined} />

@@ -4,6 +4,7 @@
  */
 import type { Settlement } from './settlement'
 import type { IsoDate } from './types'
+import { tripGoal } from './stats'
 
 type BreakdownLine =
   /** Bezahlte Kosten einer Ausgabe (bei wiederkehrenden Kosten alle Fälligkeiten im Zeitraum). */
@@ -67,7 +68,7 @@ export function balanceBreakdown(s: Settlement, personId: string): BalanceBreakd
       role: sh.fixed!,
       tripId: t.tripId,
       date: trip.startDate,
-      ...(trip.to ? { to: trip.to } : {}),
+      ...(tripGoal(trip) ? { to: tripGoal(trip) } : {}),
       km: t.km,
       tripCostCents: t.costCents,
       fixedPriceCents: t.fixedPriceCents,
@@ -82,7 +83,7 @@ export function balanceBreakdown(s: Settlement, personId: string): BalanceBreakd
     const sp = t.split?.find((x) => x.personId === personId)
     if (sp && sp.cents !== sp.ownCents) {
       lines.push({
-        type: 'split', tripId: t.tripId, date: trip.startDate, ...(trip.to ? { to: trip.to } : {}),
+        type: 'split', tripId: t.tripId, date: trip.startDate, ...(tripGoal(trip) ? { to: tripGoal(trip) } : {}),
         splitIds: trip.costSplitIds ?? [], tripCostCents: t.costCents, shareCents: sp.cents, ownCents: sp.ownCents, cents: sp.ownCents - sp.cents,
       })
     }
@@ -91,7 +92,7 @@ export function balanceBreakdown(s: Settlement, personId: string): BalanceBreakd
       if (!paid && x.fromPersonId !== personId) continue
       lines.push({
         type: 'takeover', paid, otherPersonId: paid ? x.fromPersonId : x.personId, tripId: t.tripId, date: trip.startDate,
-        ...(trip.to ? { to: trip.to } : {}), km: x.km, whole: x.whole, cents: paid ? -x.cents : x.cents,
+        ...(tripGoal(trip) ? { to: tripGoal(trip) } : {}), km: x.km, whole: x.whole, cents: paid ? -x.cents : x.cents,
       })
     }
   }

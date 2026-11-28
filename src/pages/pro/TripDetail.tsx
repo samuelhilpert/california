@@ -5,12 +5,14 @@ import { useAppData } from '../../lib/store/context'
 import type { Trip } from '../../lib/domain/types'
 import { buildSettlement, tripPayers } from '../../lib/domain/settlement'
 import { tripNights, tripPlaces } from '../../lib/domain/stats'
+import { odometerReadings } from '../../lib/domain/tripChecks'
 import { todayIso } from '../../lib/domain/dates'
 import { flag, placeKey, useGeocode, type Place } from '../../lib/geo'
 import { formatDateSpan, formatEuro, formatInt, formatKm } from '../../lib/format'
 import { Button, Modal } from '../../components/ui'
 import { PersonChip } from '../../components/Person'
 import { takeoverSummary } from '../../lib/tripCostText'
+import { tripRoute } from '../../lib/tripRoute'
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#b5843f'
 
@@ -64,16 +66,18 @@ export function TripDetailModal({ trip, onClose }: { trip: Trip; onClose: () => 
   const payers = result ? tripPayers(result) : []
   const pName = new Map(data.persons.map((p) => [p.id, p.name]))
   const nights = tripNights(trip)
+  const route = tripRoute(trip)
+  const odo = useMemo(() => odometerReadings(data.trips).get(trip.id), [data.trips, trip.id])
 
   const facts: [string, React.ReactNode][] = [
     ['Gefahren', formatKm(trip.km)],
     ['Nächte', formatInt(nights)],
-    ...(trip.odoStart != null && trip.odoEnd != null ? [['Kilometerstand', `${formatInt(trip.odoStart)} → ${formatInt(trip.odoEnd)}`] as [string, string]] : []),
+    ...(odo ? [['Kilometerstand', `${odo.estimated ? '≈ ' : ''}${formatInt(odo.start)} → ${formatInt(odo.end)}${odo.estimated ? ' (berechnet)' : ''}`] as [string, string]] : []),
     ...(result ? [['Kosten der Fahrt', formatEuro(result.costCents)] as [string, string]] : []),
   ]
 
   return (
-    <Modal open onClose={onClose} size="lg" title={[trip.from, trip.to].filter(Boolean).join(' → ') || 'Fahrt'} description={formatDateSpan(trip.startDate, trip.endDate)}
+    <Modal open onClose={onClose} size="lg" title={route?.title ?? 'Fahrt'} description={[formatDateSpan(trip.startDate, trip.endDate), route?.sub].filter(Boolean).join(' · ')}
       footer={<Button variant="primary" onClick={onClose}>Schließen</Button>}>
       <div className="space-y-5">
         {names.length === 0 ? (

@@ -2,6 +2,7 @@
  * Kalender (Pro-Modus): Fahrten und geplante Nutzung als Monatsansicht. Reine Funktionen ohne UI.
  */
 import type { IsoDate, Plan, Trip } from './types'
+import { tripGoal } from './stats'
 import { addDays, daysBetween, daysInMonth, toIso } from './dates'
 
 export interface CalendarEvent {
@@ -35,7 +36,7 @@ interface CalendarWeek {
 export function calendarEvents(trips: Trip[], plans: Plan[]): CalendarEvent[] {
   const span = (start: IsoDate, end?: IsoDate) => ({ start, end: end && end > start ? end : start })
   return [
-    ...trips.map((t): CalendarEvent => ({ kind: 'trip', id: t.id, ...span(t.startDate, t.endDate), personIds: t.personIds, label: t.to || t.from || '' })),
+    ...trips.map((t): CalendarEvent => ({ kind: 'trip', id: t.id, ...span(t.startDate, t.endDate), personIds: t.personIds, label: tripGoal(t) || t.from || '' })),
     ...plans.map((p): CalendarEvent => ({ kind: 'plan', id: p.id, ...span(p.startDate, p.endDate), personIds: p.personIds, label: p.title ?? '' })),
   ]
 }

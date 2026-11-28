@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Share2 } from 'lucide-react'
 import { useAppData } from '../../lib/store/context'
 import { dueCosts, personName, tripPlaces, validTrips, yearReview } from '../../lib/domain/stats'
+import { goalSuffix } from '../../lib/tripRoute'
 import { flag, placeKey, useGeocode } from '../../lib/geo'
 import { formatDate, formatEuro, formatInt, formatKm, formatPricePerKm } from '../../lib/format'
 import { Button, Card, EmptyState } from '../../components/ui'
@@ -33,7 +34,7 @@ export function ReviewTab({ year, today }: { year: number; today: string }) {
     ['Fahrten', formatInt(r.trips)],
     ['Tage unterwegs', formatInt(r.daysOnRoad)],
     ['Nächte im Bus', formatInt(r.nights)],
-    ...(r.longest ? [['Längste Fahrt', `${formatKm(r.longest.km)}${r.longest.to ? ` nach ${r.longest.to}` : ''}`] as [string, string]] : []),
+    ...(r.longest ? [['Längste Fahrt', `${formatKm(r.longest.km)}${goalSuffix(r.longest)}`] as [string, string]] : []),
     ...(r.topPlace ? [['Lieblingsziel', `${r.topPlace.name} (${r.topPlace.count}×)`] as [string, string]] : []),
     ...(top && r.topPerson ? [['Am meisten unterwegs', `${top} (${formatKm(Math.round(r.topPerson.km))})`] as [string, string]] : []),
     ['Kosten', formatEuro(r.costCents)],
@@ -46,7 +47,7 @@ export function ReviewTab({ year, today }: { year: number; today: string }) {
       `${formatKm(r.km)} in ${r.trips} Fahrten, ${r.nights} Nächte im Bus`,
       ...(countries.length ? [`Länder: ${countries.map((c) => `${flag(c.code)} ${c.name}`).join(', ')}`] : []),
       ...(r.topPlace ? [`Lieblingsziel: ${r.topPlace.name}`] : []),
-      ...(r.longest ? [`Längste Fahrt: ${formatKm(r.longest.km)}${r.longest.to ? ` nach ${r.longest.to}` : ''} (${formatDate(r.longest.startDate)})`] : []),
+      ...(r.longest ? [`Längste Fahrt: ${formatKm(r.longest.km)}${goalSuffix(r.longest)} (${formatDate(r.longest.startDate)})`] : []),
     ].join('\n')
     try {
       if (navigator.share) await navigator.share({ text })

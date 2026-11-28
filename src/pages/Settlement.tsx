@@ -14,6 +14,7 @@ import { Loading } from '../components/Loading'
 import { BalancePanel } from '../components/BalancePanel'
 import { fixedPriceExplanation, fixedPriceSummary } from '../components/fixedPriceText'
 import { takeoverSummary } from '../lib/tripCostText'
+import { fullRoute, tripRoute } from '../lib/tripRoute'
 import { CloseSettlementButton, SettlementSnapshotList } from '../components/SettlementSnapshots'
 import { errorMessage, useFeedback } from '../components/feedback-context'
 import { PersonChip } from '../components/Person'
@@ -221,8 +222,9 @@ export function SettlementPage() {
                                         <tr className={clsx(adjustments.length > 0 && 'border-b-0')}>
                                           <td className="whitespace-nowrap px-3 py-2">{formatDate(trip?.startDate)}</td>
                                           <td className="px-3 py-2 text-slate-600">
-                                            {[trip?.from, trip?.to].filter(Boolean).join(' → ') || '–'}
+                                            {(trip && tripRoute(trip)?.title) || '–'}
                                             {!sh && <span className="ml-1.5 text-xs">(nicht gefahren)</span>}
+                                            {trip && tripRoute(trip)?.sub && <div className="text-xs text-slate-500">{tripRoute(trip)!.sub}</div>}
                                             {sh?.fixed && (
                                               <div className="text-xs">
                                                 {sh.fixed === 'recipient' && `Gastfahrt ${(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}: `}
@@ -331,9 +333,14 @@ export function SettlementPage() {
                       <tr key={t.tripId} className="align-top">
                         <td className="whitespace-nowrap px-4 py-2.5">
                           {formatDate(trip?.startDate)}
-                          {(trip?.from || trip?.to) && <div className="text-xs text-slate-500">{[trip?.from, trip?.to].filter(Boolean).join(' → ')}</div>}
+                          {trip && tripRoute(trip) && (
+                            <div className="whitespace-normal text-xs text-slate-500" title={fullRoute(trip)}>
+                              {tripRoute(trip)!.title}
+                              {tripRoute(trip)!.sub && <div className="text-slate-400">{tripRoute(trip)!.sub}</div>}
+                            </div>
+                          )}
                         </td>
-                        <td className="tabular px-4 py-2.5 text-right">{formatKm(t.km)}</td>
+                        <td className="tabular whitespace-nowrap px-4 py-2.5 text-right">{formatKm(t.km)}</td>
                         <td className="tabular px-4 py-2.5 text-right font-medium">
                           {formatEuro(t.costCents)}
                           {t.fixedPriceCents != null && (

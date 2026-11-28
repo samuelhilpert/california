@@ -13,6 +13,8 @@ import { PersonAvatar, PersonChip } from '../components/Person'
 import { BusMark } from '../components/BusMark'
 import { validateTripForCalc } from '../lib/domain/settlement'
 import { drivenKm, tripNights } from '../lib/domain/stats'
+import { routeLine as route } from '../lib/tripRoute'
+import { latestOdometer } from '../lib/domain/tripChecks'
 
 const DETAILS_KEY = 'dashboard.detailsOpen'
 
@@ -159,7 +161,7 @@ export function DashboardPage() {
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-slate-900">
                           {formatDate(t.startDate)}
-                          {(t.from || t.to) && <span className="ml-2 font-normal text-slate-500">{[t.from, t.to].filter(Boolean).join(' → ')}</span>}
+                          {route(t) && <span className="ml-2 font-normal text-slate-500">{route(t)}</span>}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {t.personIds.map((id) => <PersonChip key={id} id={id} />)}
@@ -253,9 +255,12 @@ function BusStatus() {
   const year = todayIso().slice(0, 4)
   const valid = data.trips.filter((t) => validateTripForCalc(t) == null)
   const last = [...valid].sort((a, b) => ((a.endDate ?? a.startDate) < (b.endDate ?? b.startDate) ? 1 : -1))[0]
+  // Abgelesene Stände; bei Fahrten nur mit km zusätzlich der fortgeschriebene Stand (wie im Fahrtenbuch)
+  const est = latestOdometer(data.trips)
   const readings = [
-    ...data.trips.filter((t) => t.odoEnd != null).map((t) => ({ km: t.odoEnd as number, date: t.endDate ?? t.startDate })),
-    ...data.fuel.filter((f) => f.odometer != null).map((f) => ({ km: f.odometer as number, date: f.date })),
+    ...data.trips.filter((t) => t.odoEnd != null).map((t) => ({ km: t.odoEnd as number, date: t.endDate ?? t.startDate, estimated: false })),
+    ...data.fuel.filter((f) => f.odometer != null).map((f) => ({ km: f.odometer as number, date: f.date, estimated: false })),
+    ...(est?.estimated ? [{ km: est.end, date: est.date, estimated: true }] : []),
   ].sort((a, b) => b.km - a.km)
   const odo = readings[0]
   const thisYear = valid.filter((t) => t.startDate.startsWith(year))
@@ -273,12 +278,12 @@ function BusStatus() {
             <dd className="truncate font-semibold text-slate-900">
               {last ? <>{formatDate(last.endDate ?? last.startDate)} · mit {names(last.personIds)}</> : '–'}
             </dd>
-            {last && (last.to || last.from) && <dd className="truncate text-xs text-slate-500">{[last.from, ...(last.stops ?? []), last.to].filter(Boolean).join(' → ')}</dd>}
+            {last && route(last) && <dd className="truncate text-xs text-slate-500">{route(last)}</dd>}
           </div>
           <div>
             <dt className="text-xs text-slate-500">Kilometerstand</dt>
-            <dd className="tabular font-semibold text-slate-900">{odo ? formatKm(odo.km) : '–'}</dd>
-            {odo && <dd className="text-xs text-slate-500">Stand {formatDate(odo.date)}</dd>}
+            <dd className="tabular font-semibold text-slate-900">{odo ? `${odo.estimated ? '≈ ' : ''}${formatKm(odo.km)}` : '–'}</dd>
+            {odo && <dd className="text-xs text-slate-500">{odo.estimated ? 'berechnet, ' : ''}Stand {formatDate(odo.date)}</dd>}
           </div>
           <div>
             <dt className="text-xs text-slate-500">{year}</dt>

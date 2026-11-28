@@ -273,6 +273,41 @@ export function tripPlaces(t: Pick<Trip, 'from' | 'stops' | 'to'>): string[] {
   return [t.from, ...(t.stops ?? []), t.to].map((s) => s?.trim()).filter((s): s is string => !!s)
 }
 
+type Route = Pick<Trip, 'from' | 'stops' | 'to'>
+const clean = (xs: (string | undefined)[]) => xs.map((s) => s?.trim()).filter((s): s is string => !!s)
+
+/** Rundreise: Start und Ziel sind gleich (z. B. Heimatort) – wohin es ging, steht dann in den Stationen. */
+export function isRoundTrip(t: Route): boolean {
+  const from = t.from?.trim().toLowerCase()
+  return !!from && from === t.to?.trim().toLowerCase()
+}
+
+/** Orte, an denen man war – ohne Startort; bei einer Rundreise nur die Stationen. Jeder Ort einmal. */
+export function tripDestinations(t: Route): string[] {
+  const byKey = new Map<string, string>()
+  for (const n of clean([...(t.stops ?? []), isRoundTrip(t) ? undefined : t.to])) if (!byKey.has(n.toLowerCase())) byKey.set(n.toLowerCase(), n)
+  return [...byKey.values()]
+}
+
+const PLACE_PREFIX = /^(bad|sankt|st\.?|san|santa|le|la|les|el|los|las|den|de)$/i
+
+/** Kurzform für Listen: lange Namen auf den ersten Teil, z. B. „Garmisch-Partenkirchen“ → „Garmisch“, „Bad Reichenhall“ bleibt. */
+export function shortPlace(name: string): string {
+  if (name.length <= 14) return name
+  const words = name.split(/[\s-]+/)
+  if (words.length < 2) return name
+  const n = PLACE_PREFIX.test(words[0]) || words[0].length < 3 ? 2 : 1
+  return name.slice(0, words.slice(0, n).join(' ').length).trim()
+}
+
+/** Kurz, wohin die Fahrt ging, z. B. „Gardasee“, „Garmisch · Innsbruck +2“ oder „Rundreise ab Tauberbischofsheim“. */
+export function tripGoal(t: Route): string | undefined {
+  if (!isRoundTrip(t)) return t.to?.trim() || undefined
+  const places = tripDestinations(t)
+  if (places.length === 0) return `Rundreise ab ${t.from!.trim()}`
+  return places.slice(0, 2).map(shortPlace).join(' · ') + (places.length > 2 ? ` +${places.length - 2}` : '')
+}
+
 interface YearReview {
   year: number
   km: number
@@ -293,8 +328,8 @@ export function yearReview(input: SettlementInput, costs: CostEntry[], year: num
   const u = usageStats(input.trips, year, today)
   const counts = new Map<string, { name: string; count: number }>()
   for (const t of validTrips(input.trips).filter((x) => yearOf(x.startDate) === year)) {
-    // Startort zählt nicht als Ziel (meist der Heimatort)
-    for (const name of new Set([...(t.stops ?? []), t.to].map((s) => s?.trim()).filter((s): s is string => !!s))) {
+    // Startort zählt nicht als Ziel (meist der Heimatort), bei Rundreisen auch der Zielort nicht
+    for (const name of tripDestinations(t)) {
       const key = name.toLowerCase()
       const c = counts.get(key) ?? { name, count: 0 }
       c.count++

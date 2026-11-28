@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, MapPinned, Pencil, Plus, Route, Trash2, AlertTriangle } from 'lucide-react'
 import { useAppData, useProMode } from '../lib/store/context'
 import { deleteTrip, restoreTrip } from '../lib/store/repo'
-import { findOdometerIssues } from '../lib/domain/tripChecks'
+import { findOdometerIssues, odometerReadings, type OdometerReading } from '../lib/domain/tripChecks'
 import { validateTripForCalc } from '../lib/domain/settlement'
 import { buildTripsWorkbook, downloadWorkbook, invalidLabel } from '../lib/io/excelExport'
 import type { Trip } from '../lib/domain/types'
@@ -14,6 +14,7 @@ import { collectYears } from '../lib/years'
 import { errorMessage, useFeedback } from '../components/feedback-context'
 import { todayIso } from '../lib/domain/dates'
 import { PersonChip } from '../components/Person'
+import { fullRoute, tripRoute } from '../lib/tripRoute'
 
 // Pro-Modus: Detailansicht mit Karte (lädt die Kartenbibliothek erst bei Bedarf)
 const TripDetailModal = lazy(() => import('./pro/TripDetail').then((m) => ({ default: m.TripDetailModal })))
@@ -44,7 +45,7 @@ export function TripsPage() {
         if (from && t.startDate < from) return false
         if (to && t.startDate > to) return false
         if (q) {
-          const hay = [t.from, t.to, t.note, formatDate(t.startDate), ...t.personIds.map((id) => pName.get(id))].join(' ').toLowerCase()
+          const hay = [t.from, ...(t.stops ?? []), t.to, t.note, formatDate(t.startDate), ...t.personIds.map((id) => pName.get(id))].join(' ').toLowerCase()
           if (!hay.includes(q)) return false
         }
         return true
@@ -54,6 +55,8 @@ export function TripsPage() {
         return desc ? -c : c
       })
   }, [data, query, personFilter, year, from, to, desc, pName])
+
+  const odo = useMemo(() => odometerReadings(data?.trips ?? []), [data])
 
   if (!data) return <Loading />
 
@@ -203,11 +206,11 @@ export function TripsPage() {
                           {t.endDate && t.endDate !== t.startDate && <div className="text-xs text-slate-500">bis {formatDate(t.endDate)}</div>}
                         </td>
                         <td className="px-4 py-3 align-top">
-                          <div className="text-slate-700">{[t.from, t.to].filter(Boolean).join(' → ') || <span className="text-slate-500">–</span>}</div>
+                          <RouteLines trip={t} />
                           {t.note && <div className="mt-0.5 line-clamp-2 max-w-xs text-xs text-slate-500">{t.note}</div>}
                         </td>
                         <td className="tabular whitespace-nowrap px-4 py-3 text-right align-top text-slate-500">
-                          {t.odoStart != null && t.odoEnd != null ? `${formatInt(t.odoStart)} – ${formatInt(t.odoEnd)}` : '–'}
+                          <OdoRange reading={odo.get(t.id)} />
                         </td>
                         <td className="tabular whitespace-nowrap px-4 py-3 text-right align-top font-semibold text-slate-900">
                           {formatKm(t.km)}
@@ -228,7 +231,7 @@ export function TripsPage() {
                 <tfoot>
                   <tr className="border-t border-slate-200 bg-slate-50 text-sm">
                     <td className="px-4 py-3 font-medium text-slate-700" colSpan={3}>Summe ({filtered.length} Fahrten)</td>
-                    <td className="tabular px-4 py-3 text-right font-semibold text-slate-900">{formatKm(totalKm)}</td>
+                    <td className="tabular whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900">{formatKm(totalKm)}</td>
                     <td colSpan={2} />
                   </tr>
                 </tfoot>
@@ -243,7 +246,7 @@ export function TripsPage() {
                       <span className="font-medium text-slate-900">{formatDate(t.startDate)}{t.endDate && t.endDate !== t.startDate && <span className="font-normal text-slate-500"> – {formatDate(t.endDate)}</span>}</span>
                       <span className="tabular font-semibold text-slate-900">{formatKm(t.km)}</span>
                     </div>
-                    {(t.from || t.to) && <div className="mt-0.5 text-sm text-slate-600">{[t.from, t.to].filter(Boolean).join(' → ')}</div>}
+                    <div className="mt-0.5 text-sm"><RouteLines trip={t} empty={null} /></div>
                     <div className="mt-2 flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}{!!t.takeovers?.length && <Badge tone="blue">Kosten übernommen</Badge>}{!!t.costSplitIds && <Badge tone="blue">Kosten aufgeteilt</Badge>}</div>
                     {t.note && <div className="mt-1.5 text-xs text-slate-500">{t.note}</div>}
                   </div>
@@ -261,6 +264,30 @@ export function TripsPage() {
 
       <TripFormModal open={formOpen} onClose={() => setFormOpen(false)} trip={editing} prefill={prefill} persons={data.persons} trips={data.trips} settlements={data.settlements} />
       {detail && <Suspense fallback={null}><TripDetailModal trip={detail} onClose={() => setDetail(null)} /></Suspense>}
+    </>
+  )
+}
+
+/** Kilometerstand einer Fahrt; fortgeschriebene Stände mit „≈“ und Erklärung. */
+function OdoRange({ reading }: { reading?: OdometerReading }) {
+  if (!reading) return <>–</>
+  const range = `${formatInt(reading.start)} – ${formatInt(reading.end)}`
+  if (!reading.estimated) return <>{range}</>
+  return (
+    <span className="text-slate-400" title="Nicht erfasst – aus der Nachbarfahrt und den gefahrenen Kilometern berechnet">
+      ≈ {range}<span className="sr-only"> (berechnet)</span>
+    </span>
+  )
+}
+
+/** Strecke mit Zusatzzeile (Stationen bzw. „Rundreise ab …“). */
+function RouteLines({ trip, empty = <span className="text-slate-500">–</span> }: { trip: Trip; empty?: React.ReactNode }) {
+  const r = tripRoute(trip)
+  if (!r) return <>{empty}</>
+  return (
+    <>
+      <div className="text-slate-700" title={fullRoute(trip)}>{r.title}</div>
+      {r.sub && <div className="text-xs text-slate-500">{r.sub}</div>}
     </>
   )
 }

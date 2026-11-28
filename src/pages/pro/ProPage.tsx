@@ -5,6 +5,7 @@ import { BarChart3, CalendarDays, UserRound, CalendarRange, Fuel, Trophy, Gauge,
 import { useAppData, useProMode } from '../../lib/store/context'
 import { todayIso } from '../../lib/domain/dates'
 import { availableYears, costStats, dueCosts, fuelLog, kmStats, personName, tripNights, usageStats, validTrips } from '../../lib/domain/stats'
+import { goalSuffix } from '../../lib/tripRoute'
 import { formatDate, formatDecimal, formatEuro, formatInt, formatKm, formatPercent, formatPricePerKm } from '../../lib/format'
 import { Button, Card, CardTitle, EmptyState, Notice, PageHeader, Select, Stat } from '../../components/ui'
 import { BarList, ColumnChart, YearCalendar } from '../../components/charts'
@@ -151,7 +152,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
             {k.longest && (
               <p className="mt-4 border-t border-slate-100 pt-3 text-sm text-slate-600">
                 Längste Fahrt: <strong className="text-slate-900">{formatKm(k.longest.km)}</strong> am {formatDate(k.longest.startDate)}
-                {k.longest.to && <> nach {k.longest.to}</>}
+                {goalSuffix(k.longest)}
               </p>
             )}
           </Card>

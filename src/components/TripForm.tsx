@@ -2,7 +2,8 @@ import { clsx } from 'clsx'
 import { useMemo, useState } from 'react'
 import { ArrowRight, Calculator, HandCoins, Plus, Trash2, Users } from 'lucide-react'
 import type { Person, SettlementSnapshot, Trip, TripTakeover } from '../lib/domain/types'
-import { findSimilarTrips } from '../lib/domain/tripChecks'
+import { findSimilarTrips, latestOdometer } from '../lib/domain/tripChecks'
+import { isRoundTrip } from '../lib/domain/stats'
 import { inRange, resolvePeriod } from '../lib/domain/period'
 import { parseEuroInput, parseNumberInput } from '../lib/domain/money'
 import { resolveTripKm, validateTrip, hasErrors, type FieldErrors, type TripDraft } from '../lib/domain/validation'
@@ -40,11 +41,9 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   const init = trip ?? prefill
   const me = useMyPerson()
   const [pro] = useProMode()
-  const lastOdo = useMemo(() => {
-    const withOdo = trips.filter((t) => t.odoEnd != null && t.id !== trip?.id)
-    withOdo.sort((a, b) => (a.startDate === b.startDate ? (a.odoEnd! - b.odoEnd!) : a.startDate < b.startDate ? -1 : 1))
-    return withOdo.at(-1)?.odoEnd
-  }, [trips, trip])
+  // Auch fortgeschrieben, wenn bei den letzten Fahrten nur km erfasst sind – wie im Fahrtenbuch angezeigt
+  const last = useMemo(() => latestOdometer(trips.filter((t) => t.id !== trip?.id)), [trips, trip])
+  const lastOdo = last?.end
 
   const [startDate, setStartDate] = useState(init?.startDate ?? todayIso())
   // Ohne Angabe eine Tagesfahrt: Enddatum = Startdatum
@@ -85,6 +84,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   const rowPayer = (t: TakeoverRow) => (t.payer === rowFrom(t) ? '' : t.payer)
   const setTakeover = (key: number, v: Partial<TakeoverRow>) => setTakeovers((rows) => rows.map((r) => (r.key === key ? { ...r, ...v } : r)))
   const [note, setNote] = useState(init?.note ?? '')
+  const roundTrip = isRoundTrip({ from, to })
   const [moreOpen, setMoreOpen] = useState(!!(init?.from || init?.to || init?.note || init?.stops?.length))
   const [errors, setErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
@@ -270,7 +270,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
                   label="Kilometerstand Beginn"
                   htmlFor="t-o1"
                   error={errors.odoStart}
-                  hint={prefilledOdo && odoStart === numberToInput(lastOdo) ? 'Von der letzten Fahrt übernommen' : undefined}
+                  hint={prefilledOdo && odoStart === numberToInput(lastOdo) ? (last?.estimated ? 'Aus der letzten Fahrt berechnet (dort nur km erfasst) – bitte mit dem Tacho vergleichen' : 'Von der letzten Fahrt übernommen') : undefined}
                 >
                   <Input id="t-o1" inputMode="decimal" value={odoStart} onChange={(e) => setOdoStart(e.target.value)} invalid={!!errors.odoStart} suffix="km" />
                 </Field>
@@ -415,8 +415,16 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
                 <Input id="t-to" value={to} onChange={(e) => setTo(e.target.value)} placeholder="z. B. Gardasee" maxLength={120} />
               </Field>
             </div>
-            {pro && (
-              <Field label="Zwischenstationen" htmlFor="t-stops" optional error={errors.stops} hint="Mit Komma getrennt, z. B. Barcelona, Valencia. Nur für Karte und Länder – die Kilometer bleiben eine Zahl.">
+            {(pro || roundTrip || !!stops.trim()) && (
+              <Field
+                label={roundTrip ? 'Unterwegs in' : 'Zwischenstationen'}
+                htmlFor="t-stops"
+                optional
+                error={errors.stops}
+                hint={roundTrip
+                  ? (stops.trim() ? 'Rundreise – diese Orte erscheinen im Fahrtenbuch und in der Statistik. Mit Komma getrennt.' : `Start und Ziel sind gleich – eine Rundreise. Wo wart ihr unterwegs? Sonst steht im Fahrtenbuch nur „Rundreise ab ${from.trim()}“.`)
+                  : 'Mit Komma getrennt, z. B. Barcelona, Valencia. Für Fahrtenbuch, Karte und Länder – die Kilometer bleiben eine Zahl.'}
+              >
                 <Input id="t-stops" value={stops} onChange={(e) => setStops(e.target.value)} placeholder="z. B. Barcelona, Valencia, Granada" maxLength={1000} invalid={!!errors.stops} />
               </Field>
             )}
