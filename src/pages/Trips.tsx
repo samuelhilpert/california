@@ -274,7 +274,7 @@ function OdoRange({ reading }: { reading?: OdometerReading }) {
   const range = `${formatInt(reading.start)} – ${formatInt(reading.end)}`
   if (!reading.estimated) return <>{range}</>
   return (
-    <span className="text-slate-400" title="Nicht erfasst – aus der Nachbarfahrt und den gefahrenen Kilometern berechnet">
+    <span className="italic" title="Nicht erfasst – aus der Nachbarfahrt und den gefahrenen Kilometern berechnet">
       ≈ {range}<span className="sr-only"> (berechnet)</span>
     </span>
   )

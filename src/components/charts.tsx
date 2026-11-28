@@ -67,7 +67,10 @@ function TableToggle({ rows, head }: { rows: [string, string][]; head: [string, 
  */
 export function ColumnChart({ data, format, formatAxis = format, label, height = 200 }: { data: Datum[]; format: (v: number) => string; formatAxis?: (v: number) => string; label: string; height?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>()
-  const [active, setActive] = useState<number | null>(null)
+  // Über den Schlüssel statt die Position: Wechselt der Zeitraum (12 Monate → wenige Jahre), verschwindet der Tooltip, statt ins Leere zu zeigen
+  const [activeKey, setActiveKey] = useState<string | null>(null)
+  const activeIdx = data.findIndex((d) => d.key === activeKey)
+  const active = activeIdx >= 0 ? activeIdx : null
   const max = Math.max(0, ...data.map((d) => d.value))
   const ticks = niceTicks(max)
   const top = ticks[ticks.length - 1] || 1
@@ -103,10 +106,10 @@ export function ColumnChart({ data, format, formatAxis = format, label, height =
                   tabIndex={0}
                   role="img"
                   aria-label={`${d.label}: ${format(d.value)}`}
-                  onPointerEnter={() => setActive(i)}
-                  onPointerLeave={() => setActive(null)}
-                  onFocus={() => setActive(i)}
-                  onBlur={() => setActive(null)}
+                  onPointerEnter={() => setActiveKey(d.key)}
+                  onPointerLeave={() => setActiveKey(null)}
+                  onFocus={() => setActiveKey(d.key)}
+                  onBlur={() => setActiveKey(null)}
                   className="outline-none"
                 >
                   <rect x={x} y={padT} width={band} height={plotH} fill="transparent" />

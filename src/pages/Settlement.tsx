@@ -336,7 +336,7 @@ export function SettlementPage() {
                           {trip && tripRoute(trip) && (
                             <div className="whitespace-normal text-xs text-slate-500" title={fullRoute(trip)}>
                               {tripRoute(trip)!.title}
-                              {tripRoute(trip)!.sub && <div className="text-slate-400">{tripRoute(trip)!.sub}</div>}
+                              {tripRoute(trip)!.sub && <div>{tripRoute(trip)!.sub}</div>}
                             </div>
                           )}
                         </td>

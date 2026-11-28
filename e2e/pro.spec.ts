@@ -90,6 +90,9 @@ test('Pro-Modus: Statistik, Karte mit Ländern, Rückblick, Zusatzfelder @mobile
   await page.getByRole('combobox', { name: 'Wessen Fahrten?' }).selectOption({ label: 'Anna (du)' })
   await expect(countries.getByText('Spanien')).toBeVisible()
   await expectNoHorizontalOverflow(page)
+  // Maus von der Karte nehmen: Ein gerade einblendender Hover-Tooltip ist sonst Teil der Prüfung
+  await page.mouse.move(0, 0)
+  await expect(page.locator('.leaflet-tooltip')).toHaveCount(0)
   await expectAccessible(page, 'Pro-Karte')
 
   // Rückblick 2025

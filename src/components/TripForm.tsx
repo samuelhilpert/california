@@ -352,7 +352,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
                       <Icon className={clsx('mt-0.5 h-4 w-4 shrink-0', costMode === mode ? 'text-accent-700' : 'text-slate-500')} aria-hidden />
                       <span>
                         <span className="block text-sm font-medium">{title}</span>
-                        <span className="block text-xs text-slate-500">{sub}</span>
+                        <span className={clsx('block text-xs', costMode === mode ? 'text-slate-500' : 'text-slate-600')}>{sub}</span>
                       </span>
                     </button>
                   ))}
