@@ -160,15 +160,17 @@ test('gemeinsames Fahrtenbuch: Einrichtung, Backup, Ausgleich, Abschluss, Mitgli
   await expect(anna.getByRole('dialog').getByLabel(/Zielort/)).toHaveValue('Tippe gerade')
   await anna.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
 
-  // --- Offline erfassen, später synchronisieren
+  // --- Offline erfassen, später synchronisieren; das Badge sagt ehrlich, welcher Stand angezeigt wird
+  await expect(anna.getByText('Aktuell', { exact: true }).first()).toBeVisible()
   await annaCtx.setOffline(true)
-  await expect(anna.getByText('Offline').first()).toBeVisible()
+  await expect(anna.getByText(/Offline · Stand von \d\d:\d\d/).first()).toBeVisible()
   await addTrip(anna, { date: '2026-02-05', odoStart: '750', odoEnd: '800', persons: ['Anna'], to: 'Offline-Fahrt' })
   await expect(anna.getByRole('row').filter({ hasText: 'Offline-Fahrt' })).toHaveCount(1)
   await expect(ben.getByRole('row').filter({ hasText: 'Offline-Fahrt' })).toHaveCount(0)
+  await expect(anna.getByText(/Änderungen ausstehend/).first()).toBeVisible()
   await annaCtx.setOffline(false)
   await expect(ben.getByRole('row').filter({ hasText: 'Offline-Fahrt' })).toHaveCount(1, { timeout: 20_000 })
-  await expect(anna.getByText('Synchronisiert').first()).toBeVisible({ timeout: 20_000 })
+  await expect(anna.getByText('Aktuell', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
 
   // --- Fremde Person ohne Freischaltung hat keinen Zugriff
   const eveCtx = await browser.newContext()

@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, writeBatch, type Firestore } from 'firebase/firestore'
+import { collection, disableNetwork, doc, enableNetwork, onSnapshot, writeBatch, type Firestore } from 'firebase/firestore'
 import { stripUndefined } from './memoryStore'
 import { normalizeCategory } from './defaults'
 import type { Category } from '../domain/types'
@@ -6,6 +6,8 @@ import { emptyData, TABLES, type AppData, type DataStore, type SyncStatus, type 
 
 /** Firestore erlaubt max. 500 Operationen je Batch. */
 const BATCH_LIMIT = 450
+/** Nach so langer Zeit im Hintergrund wird beim Zurückkehren neu verbunden. */
+const RECONNECT_AFTER_MS = 30_000
 
 /**
  * Gemeinsamer Datenstand in Firestore unter `books/<bookId>/<tabelle>/<id>`.
@@ -26,12 +28,13 @@ export class FirestoreStore implements DataStore {
   private cacheTables = new Set<TableName>()
   /** Wartende Speichervorgänge je Tabelle – aufgelöst beim nächsten Snapshot (= lokal gesichert). */
   private localWaiters = new Map<TableName, (() => void)[]>()
-  private status: SyncStatus = { loaded: false, online: navigator.onLine, pendingWrites: false, fromCache: true }
+  private status: SyncStatus
   ready: Promise<void>
   private resolveReady!: () => void
   private rejectReady!: (e: unknown) => void
 
   constructor(private db: Firestore, private bookId: string) {
+    this.status = { loaded: false, online: navigator.onLine, pendingWrites: false, fromCache: true, lastSyncedAt: this.readLastSync() }
     this.ready = new Promise((res, rej) => {
       this.resolveReady = res
       this.rejectReady = rej
@@ -69,20 +72,51 @@ export class FirestoreStore implements DataStore {
     const onNet = () => this.updateStatus()
     window.addEventListener('online', onNet)
     window.addEventListener('offline', onNet)
+    // Kommt die App (v. a. am Handy) nach längerer Pause zurück, ist die alte Verbindung oft tot, ohne dass
+    // Firestore es schon bemerkt hat. Neu verbinden: Bis der Server antwortet, gilt der Stand als ungeprüft.
+    let hiddenAt = 0
+    const onVisible = () => {
+      if (document.hidden) hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > RECONNECT_AFTER_MS) {
+        hiddenAt = 0
+        void disableNetwork(db).then(() => enableNetwork(db)).catch(() => undefined)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
     this.unsubs.push(() => {
       window.removeEventListener('online', onNet)
       window.removeEventListener('offline', onNet)
+      document.removeEventListener('visibilitychange', onVisible)
     })
   }
 
+  /** Zeitpunkt der letzten Server-Bestätigung je Buch und Gerät – damit „Offline · Stand von …“ auch nach einem Neustart stimmt. */
+  private get syncKey() {
+    return `lastSync:${this.bookId}`
+  }
+  private readLastSync(): string | undefined {
+    try {
+      return localStorage.getItem(this.syncKey) ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+
   private updateStatus() {
+    const s = this.status
+    const synced = (x: SyncStatus) => x.loaded && x.online && !x.fromCache
     const next: SyncStatus = {
       loaded: this.loadedTables.size === TABLES.length,
       online: navigator.onLine,
       pendingWrites: this.pendingTables.size > 0,
       fromCache: this.cacheTables.size > 0,
+      lastSyncedAt: s.lastSyncedAt,
     }
-    const s = this.status
+    // Solange alles vom Server bestätigt ist, ist der Stand „jetzt“; festgehalten wird der letzte solche Moment
+    if (synced(next) || synced(s)) {
+      next.lastSyncedAt = new Date().toISOString()
+      try { localStorage.setItem(this.syncKey, next.lastSyncedAt) } catch { /* privater Modus */ }
+    }
     if (s.loaded !== next.loaded || s.online !== next.online || s.pendingWrites !== next.pendingWrites || s.fromCache !== next.fromCache) {
       this.status = next
       this.statusListeners.forEach((l) => l())

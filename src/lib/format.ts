@@ -34,6 +34,13 @@ export function formatDateSpan(from?: IsoDate | null, to?: IsoDate | null): stri
   if (from && to && from !== to) return `${formatDate(from)} – ${formatDate(to)}`
   return formatDate(from ?? to)
 }
+const clockFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' })
+const dayClockFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+/** Uhrzeit, an anderen Tagen mit Datum: „14:32“ bzw. „06.12., 14:32“. */
+export function formatClock(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  return d.toDateString() === now.toDateString() ? clockFmt.format(d) : dayClockFmt.format(d)
+}
 export const formatStamp = (iso: string) =>
   new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 

@@ -1,8 +1,11 @@
 import { clsx } from 'clsx'
-import { LayoutDashboard, Route, Receipt, Scale, Settings, Sparkles, Cloud, CloudOff, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { LayoutDashboard, Route, Receipt, Scale, Settings, Sparkles, CloudCheck, CloudOff, RefreshCw } from 'lucide-react'
+import { formatClock } from '../lib/format'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useProMode, useSession, useSyncStatus } from '../lib/store/context'
 import { Logo } from './Logo'
+import { ErrorBoundary } from './ErrorBoundary'
 
 /** Vier Hauptbereiche plus Einstellungen. Personen und Backup & Export sind Unterseiten der Einstellungen. */
 interface NavItem { to: string; label: string; short: string; icon: typeof Settings; end?: boolean; also?: string[] }
@@ -17,25 +20,53 @@ const NAV: NavItem[] = [
 /** Nur im Pro-Modus: Statistik, Karte, Rückblick. */
 const PRO_ITEM: NavItem = { to: '/pro', label: 'Entdecken', short: 'Pro', icon: Sparkles, also: ['/pro/'] }
 
+/** Solange dauert „Lädt aktuellen Stand …“ höchstens – danach gilt der Server als nicht erreichbar. */
+const SERVER_WAIT_MS = 8000
+
+const badge = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium'
+
+/**
+ * Ehrlicher Datenstand: „Aktuell“ nur, wenn alles vom Server bestätigt ist. Sonst sieht man, dass gerade
+ * die Kopie auf dem Gerät angezeigt wird – und wie alt sie ist.
+ */
 function SyncBadge() {
   const s = useSyncStatus()
-  if (!s.online) {
+  const waiting = s.online && s.fromCache && !s.pendingWrites
+  const [timedOut, setTimedOut] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const t = setTimeout(() => setTimedOut(true), SERVER_WAIT_MS)
+    return () => {
+      clearTimeout(t)
+      setTimedOut(false)
+    }
+  }, [waiting])
+  const since = s.lastSyncedAt ? ` · Stand von ${formatClock(s.lastSyncedAt)}` : ''
+
+  if (!s.online || (waiting && timedOut)) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200" title="Änderungen werden lokal gespeichert und automatisch übertragen, sobald wieder eine Verbindung besteht.">
-        <CloudOff className="h-3.5 w-3.5" /> Offline{s.pendingWrites ? ' · Änderungen ausstehend' : ''}
+      <span className={clsx(badge, 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200')} title="Angezeigt wird die Kopie auf diesem Gerät. Änderungen werden übertragen, sobald wieder eine Verbindung besteht.">
+        <CloudOff className="h-3.5 w-3.5" /> {s.online ? 'Keine Verbindung' : 'Offline'}{since}{s.pendingWrites ? ' · Änderungen ausstehend' : ''}
       </span>
     )
   }
   if (s.pendingWrites) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">
-        <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Wird synchronisiert …
+      <span className={clsx(badge, 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200')} title="Deine Änderung ist auf diesem Gerät gesichert und wird gerade an den Server übertragen.">
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Wird gespeichert …
+      </span>
+    )
+  }
+  if (!s.loaded || s.fromCache) {
+    return (
+      <span className={clsx(badge, 'text-slate-500')} title="Angezeigt wird die Kopie auf diesem Gerät, bis der Server den aktuellen Stand bestätigt.">
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Lädt aktuellen Stand …
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-slate-500" title="Alle Änderungen sind gespeichert und für alle Mitglieder sichtbar.">
-      <Cloud className="h-3.5 w-3.5" /> Synchronisiert
+    <span className={clsx(badge, 'text-emerald-700')} title="Alles ist vom Server bestätigt – das ist der aktuelle Stand für alle Mitglieder.">
+      <CloudCheck className="h-3.5 w-3.5" /> Aktuell
     </span>
   )
 }
@@ -74,7 +105,10 @@ export function Layout() {
       </header>
 
       <main id="main" className="mx-auto max-w-6xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12 lg:pt-8">
-        <Outlet />
+        {/* Absturz einer Seite: Navigation bleibt bedienbar, beim Seitenwechsel ist der Fehler weg */}
+        <ErrorBoundary resetKey={location.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
 
       <nav className={clsx('fixed inset-x-0 bottom-0 z-30 grid border-t', pro ? 'grid-cols-6' : 'grid-cols-5', 'border-slate-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden')} aria-label="Hauptnavigation">

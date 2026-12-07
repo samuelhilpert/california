@@ -6,6 +6,7 @@ import { AuthGate } from './components/AuthGate'
 import { Loading } from './components/Loading'
 import { DashboardPage } from './pages/Dashboard'
 import { NotFound } from './pages/NotFound'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 // Seiten mit Excel-Funktionen werden erst bei Bedarf geladen (SheetJS ist groß).
 const TripsPage = lazy(() => import('./pages/Trips').then((m) => ({ default: m.TripsPage })))
@@ -20,30 +21,32 @@ const page = (el: ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>
 
 export default function App() {
   return (
-    <FeedbackProvider>
-      <AuthGate>
-        <HashRouter>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="fahrten" element={page(<TripsPage />)} />
-              <Route path="kosten" element={page(<ExpensesPage />)} />
-              <Route path="abrechnung" element={page(<SettlementPage />)} />
-              <Route path="personen" element={page(<PeoplePage />)} />
-              <Route path="daten" element={page(<DataPage />)} />
-              <Route path="einstellungen" element={page(<SettingsPage />)} />
-              <Route path="pro" element={page(<ProPage tab="statistik" />)} />
-              <Route path="pro/meine" element={page(<ProPage tab="meine" />)} />
-              <Route path="pro/kalender" element={page(<ProPage tab="kalender" />)} />
-              <Route path="pro/tanken" element={page(<ProPage tab="tanken" />)} />
-              <Route path="pro/karte" element={page(<ProPage tab="karte" />)} />
-              <Route path="pro/rueckblick" element={page(<ProPage tab="rueckblick" />)} />
-              <Route path="pro/erfolge" element={page(<ProPage tab="erfolge" />)} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
-        </HashRouter>
-      </AuthGate>
-    </FeedbackProvider>
+    <ErrorBoundary>
+      <FeedbackProvider>
+        <AuthGate>
+          <HashRouter>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<DashboardPage />} />
+                <Route path="fahrten" element={page(<TripsPage />)} />
+                <Route path="kosten" element={page(<ExpensesPage />)} />
+                <Route path="abrechnung" element={page(<SettlementPage />)} />
+                <Route path="personen" element={page(<PeoplePage />)} />
+                <Route path="daten" element={page(<DataPage />)} />
+                <Route path="einstellungen" element={page(<SettingsPage />)} />
+                <Route path="pro" element={page(<ProPage tab="statistik" />)} />
+                <Route path="pro/meine" element={page(<ProPage tab="meine" />)} />
+                <Route path="pro/kalender" element={page(<ProPage tab="kalender" />)} />
+                <Route path="pro/tanken" element={page(<ProPage tab="tanken" />)} />
+                <Route path="pro/karte" element={page(<ProPage tab="karte" />)} />
+                <Route path="pro/rueckblick" element={page(<ProPage tab="rueckblick" />)} />
+                <Route path="pro/erfolge" element={page(<ProPage tab="erfolge" />)} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+          </HashRouter>
+        </AuthGate>
+      </FeedbackProvider>
+    </ErrorBoundary>
   )
 }

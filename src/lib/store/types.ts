@@ -35,6 +35,8 @@ export interface SyncStatus {
   pendingWrites: boolean
   /** Aktuelle Daten stammen aus dem lokalen Cache (noch nicht vom Server bestätigt). */
   fromCache: boolean
+  /** Zuletzt vollständig vom Server bestätigt (ISO) – auch über Neustarts hinweg; fehlt, wenn noch nie. */
+  lastSyncedAt?: string
 }
 
 /**

@@ -3,8 +3,28 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { execSync } from 'node:child_process'
 
-export default defineConfig({
+const git = (args: string) => {
+  try {
+    return execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return ''
+  }
+}
+
+export default defineConfig(({ command }) => ({
+  // Welche Fassung läuft? Wird in den Einstellungen und bei Fehlern angezeigt (siehe src/lib/version.ts)
+  define: {
+    __BUILD__: JSON.stringify({
+      sha: git('rev-parse --short HEAD') || 'unbekannt',
+      commitDate: git('log -1 --format=%cI'),
+      dirty: git('status --porcelain') !== '',
+      builtAt: new Date().toISOString(),
+      // Nur der Build fürs Veröffentlichen (CI, Job „deploy“) gilt als veröffentlicht
+      kind: command === 'serve' ? 'dev' : process.env.APP_RELEASE === 'true' ? 'release' : 'local',
+    }),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -59,4 +79,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-})
+}))

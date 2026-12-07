@@ -24,6 +24,11 @@ const firebaseConfig = {
 export const BOOK_ID = (env.VITE_BOOK_ID as string | undefined) || 'california'
 const USE_EMULATORS = env.VITE_USE_EMULATORS === 'true'
 
+/** Woher die Daten kommen – für die Versionsanzeige. */
+export function dataSource(): { label: string; real: boolean } {
+  return USE_EMULATORS ? { label: 'Emulator (Testdaten)', real: false } : { label: `Firebase-Projekt ${firebaseConfig.projectId ?? '–'}`, real: true }
+}
+
 export function isConfigured(): boolean {
   return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId)
 }

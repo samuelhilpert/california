@@ -37,6 +37,9 @@ test('Pro-Modus: Statistik, Karte mit Ländern, Rückblick, Zusatzfelder @mobile
   await expect(page.getByRole('link', { name: /Entdecken|^Pro$/ })).toHaveCount(0)
 
   await page.goto('/#/einstellungen')
+  // Versionsanzeige: Test-Builds sind nie „veröffentlicht“
+  await expect(page.getByText(/Lokaler Build · Stand \w+/)).toBeVisible()
+  await expect(page.getByText('nicht veröffentlicht')).toBeVisible()
   const sw = page.getByRole('switch', { name: 'Pro-Modus' })
   await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', 'true')

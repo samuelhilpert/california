@@ -1,11 +1,12 @@
 import { clsx } from 'clsx'
 import { useState } from 'react'
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth'
-import { ChevronRight, DatabaseBackup, Sparkles, KeyRound, LogOut, Monitor, Moon, Plus, Smartphone, Sun, Trash2, UserCog, Users } from 'lucide-react'
+import { ChevronRight, DatabaseBackup, Info, Sparkles, KeyRound, LogOut, Monitor, Moon, Plus, Smartphone, Sun, Trash2, UserCog, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData, useProMode, useSession } from '../lib/store/context'
 import { findMemberPerson, setPersonActive } from '../lib/store/repo'
-import { getFirebase } from '../lib/firebase'
+import { dataSource, getFirebase } from '../lib/firebase'
+import { isPublished, versionText } from '../lib/version'
 import { authErrorMessage, isValidEmail, normalizeEmail, updateMembers } from '../lib/book'
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme'
 import { Badge, Button, Card, CardTitle, Field, Input, Notice, PageHeader } from '../components/ui'
@@ -187,7 +188,28 @@ export function SettingsPage() {
             <div><div className="font-medium text-slate-800">Offline</div>Nach dem ersten Öffnen funktioniert die App ohne Netz. Änderungen werden gespeichert und automatisch übertragen, sobald wieder Verbindung besteht.</div>
           </div>
         </Card>
+
+        <VersionCard />
       </div>
     </>
+  )
+}
+
+/** Welche Fassung läuft und mit welchen Daten – hilft bei Fehlermeldungen und beim lokalen Entwickeln. */
+function VersionCard() {
+  const src = dataSource()
+  return (
+    <Card className="lg:col-span-2">
+      <CardTitle><span className="flex items-center gap-2"><Info className="h-5 w-5 text-brand-700" />Über diese App</span></CardTitle>
+      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+        <dt className="text-slate-500">Version</dt>
+        <dd className="tabular text-slate-800">{versionText()}{isPublished() ? <Badge tone="green" className="ml-2">veröffentlicht</Badge> : <Badge tone="amber" className="ml-2">nicht veröffentlicht</Badge>}</dd>
+        <dt className="text-slate-500">Daten</dt>
+        <dd className="text-slate-800">{src.label}</dd>
+      </dl>
+      {!isPublished() && src.real && (
+        <div className="mt-4"><Notice level="warning">Diese Fassung läuft lokal, aber mit den echten Daten – alles, was du hier änderst, sehen alle Mitglieder.</Notice></div>
+      )}
+    </Card>
   )
 }
