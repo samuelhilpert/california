@@ -2,8 +2,8 @@
  * Zentrale Kostenverteilung – reine Funktionen ohne Abhängigkeit zu UI oder Speicherung.
  *
  * Ablauf:
- *  1. Kostenbuchungen des Kostenzeitraums summieren (getrennt nach Verteilungsart).
- *  2. Kilometer aller gültigen Fahrten des Fahrtenzeitraums summieren (jede Fahrt genau einmal).
+ *  1. Kostenbuchungen des Zeitraums summieren (getrennt nach Verteilungsart).
+ *  2. Kilometer aller gültigen Fahrten des Zeitraums summieren (jede Fahrt genau einmal).
  *  3. Kilometerpreis = kilometerbezogene Kosten / Gesamtkilometer.
  *  4. Fahrtkosten = Kilometer der Fahrt × Kilometerpreis (centgenau per Restbetragsverfahren).
  *  5. Fahrtkosten zu gleichen Teilen auf die Beteiligten der Fahrt verteilen (ebenfalls centgenau).
@@ -16,7 +16,7 @@
  *  7. Anteile je Person summieren.
  */
 import { allocateCents } from './allocate'
-import { inRange, resolvePeriod, samePeriod, type DateRange, type PeriodSpec } from './period'
+import { inRange, resolvePeriod, type DateRange, type PeriodSpec } from './period'
 import { expandExpenses, expandPayments } from './recurrence'
 import { maxDate } from './dates'
 import { computeBalances, type BalanceResult } from './balance'
@@ -366,17 +366,14 @@ export interface SettlementInput {
 }
 
 interface SettlementOptions {
-  /** Zeitraum für Fahrten. */
+  /** Zeitraum für Fahrten, Kosten und Zahlungen. */
   period: PeriodSpec
-  /** Abweichender Zeitraum für Kosten. Standard: derselbe wie für Fahrten. */
-  costPeriod?: PeriodSpec
   today: IsoDate
 }
 
 export interface Settlement extends Distribution {
+  /** Zeitraum für Fahrten, Kosten und Zahlungen (Name aus älteren gespeicherten Abrechnungen). */
   tripRange: DateRange
-  costRange: DateRange
-  separatePeriods: boolean
   /** Berücksichtigte Kostenbuchungen. */
   costs: CostEntry[]
   /** Berücksichtigte Fahrten (inkl. ungültiger, siehe invalidTrips). */
@@ -385,7 +382,7 @@ export interface Settlement extends Distribution {
   actualTripSpan: DateRange
   actualCostSpan: DateRange
   notices: Notice[]
-  /** Ausgleich: bezahlte Kosten, Anteile, Vorauszahlungen und Ausgleichszahlungen (Zahlungen im Fahrtenzeitraum). */
+  /** Ausgleich: bezahlte Kosten, Anteile, Vorauszahlungen und Ausgleichszahlungen (Zahlungen im Zeitraum). */
   balance: BalanceResult
   /** Einzelzahlungen im Zeitraum (Daueraufträge je Fälligkeit). */
   payments: PaymentEntry[]
@@ -402,15 +399,12 @@ export interface Settlement extends Distribution {
  *    heute bzw. bis zur letzten Fahrt (je nachdem, was später liegt).
  */
 export function buildSettlement(input: SettlementInput, options: SettlementOptions): Settlement {
-  const costSpec = options.costPeriod ?? options.period
   const tripRange = resolvePeriod(options.period)
-  const costRange = resolvePeriod(costSpec)
-  const separatePeriods = options.costPeriod != null && !samePeriod(options.period, options.costPeriod)
 
   const latestTrip = input.trips.reduce<IsoDate>((m, t) => maxDate(m, t.startDate), options.today)
-  const horizon = costRange.to ?? maxDate(options.today, latestTrip)
+  const horizon = tripRange.to ?? maxDate(options.today, latestTrip)
   const allCosts = expandExpenses(input.expenses, horizon)
-  const costs = allCosts.filter((c) => inRange(c.date, costRange)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const costs = allCosts.filter((c) => inRange(c.date, tripRange)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   const includedTrips = input.trips.filter((t) => inRange(t.startDate, tripRange))
 
   const dist = computeDistribution(includedTrips, costs)
@@ -422,13 +416,6 @@ export function buildSettlement(input: SettlementInput, options: SettlementOptio
 
   const notices: Notice[] = []
 
-  if (separatePeriods) {
-    notices.push({
-      level: 'warning',
-      code: 'separate-periods',
-      message: 'Kosten und Fahrten stammen aus unterschiedlichen Zeiträumen. Die Kosten des Kostenzeitraums werden auf die Fahrten des Fahrtenzeitraums verteilt.',
-    })
-  }
   if (dist.status === 'no-trips' && dist.perKmCostCents > 0) {
     notices.push({
       level: 'error',
@@ -444,7 +431,7 @@ export function buildSettlement(input: SettlementInput, options: SettlementOptio
       message: `Die Fahrten im Zeitraum haben zusammen 0 km. Ein Kilometerpreis kann nicht berechnet werden; ${formatEuro(dist.perKmCostCents)} bleiben unverteilt.`,
     })
   } else if (dist.status === 'no-costs') {
-    notices.push({ level: 'info', code: 'no-costs', message: 'Im Kostenzeitraum sind keine Kosten erfasst.' })
+    notices.push({ level: 'info', code: 'no-costs', message: 'Im Zeitraum sind keine Kosten erfasst.' })
   }
   if (dist.invalidTrips.length > 0) {
     notices.push({
@@ -519,8 +506,6 @@ export function buildSettlement(input: SettlementInput, options: SettlementOptio
   return {
     ...dist,
     tripRange,
-    costRange,
-    separatePeriods,
     costs,
     includedTrips,
     actualTripSpan,

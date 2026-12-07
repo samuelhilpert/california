@@ -99,10 +99,10 @@ function fuelSheet(fuel: FuelFill[], persons: Person[]): XLSX.WorkSheet {
   const sorted = [...fuel].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.odometer ?? 0) - (b.odometer ?? 0)))
   return sheet(
     [
-      ['Datum', 'Wer', 'Betrag', 'Liter', 'Preis je Liter', 'Kilometerstand', 'Voll getankt', 'Notiz'],
-      ...sorted.map((f) => [date(f.date), f.personId ? pm.get(f.personId) ?? 'Unbekannt' : null, eur(f.amountCents), f.liters ?? null, f.liters ? Math.round((f.amountCents / 100 / f.liters) * 1000) / 1000 : null, f.odometer ?? null, f.fullTank ? 'ja' : 'nein', f.note ?? null]),
+      ['Datum', 'Wer', 'Ort', 'Betrag', 'Liter', 'Preis je Liter', 'Kilometerstand', 'Voll getankt', 'Notiz'],
+      ...sorted.map((f) => [date(f.date), f.personId ? pm.get(f.personId) ?? 'Unbekannt' : null, f.place ?? null, eur(f.amountCents), f.liters ?? null, f.liters ? Math.round((f.amountCents / 100 / f.liters) * 1000) / 1000 : null, f.odometer ?? null, f.fullTank ? 'ja' : 'nein', f.note ?? null]),
     ],
-    [12, 16, 12, 10, 14, 16, 12, 30],
+    [12, 16, 24, 12, 10, 14, 16, 12, 30],
   )
 }
 
@@ -122,7 +122,7 @@ export function buildTripsWorkbook(trips: Trip[], persons: Person[]): XLSX.WorkB
 }
 
 /** Auch für abgeschlossene Abrechnungen älterer Versionen (ohne Festpreise und Vorauszahlungen). */
-export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]; categories: Category[]; expenses: Expense[] }, labels: { trips: string; costs: string }): XLSX.WorkBook {
+export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]; categories: Category[]; expenses: Expense[] }, label: string): XLSX.WorkBook {
   const wb = XLSX.utils.book_new()
   const pm = new Map(data.persons.map((p) => [p.id, p]))
   const cm = new Map(data.categories.map((c) => [c.id, c.name]))
@@ -135,8 +135,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
   const overview: CellValue[][] = [
     ['Kostenabrechnung VW California'],
     [],
-    ['Fahrtenzeitraum', labels.trips],
-    ['Kostenzeitraum', labels.costs],
+    ['Zeitraum', label],
     ['Erstellt am', { date: new Date().toISOString().slice(0, 10) }],
     [],
     ['Gesamtkosten', eur(s.totalCostCents)],
@@ -236,9 +235,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
   const basis: CellValue[][] = [
     ['Berechnungsgrundlagen'],
     [],
-    ['Fahrtenzeitraum (Startdatum der Fahrt)', `${deDate(s.tripRange.from)} bis ${deDate(s.tripRange.to)}`],
-    ['Kostenzeitraum (Buchungs-/Fälligkeitsdatum)', `${deDate(s.costRange.from)} bis ${deDate(s.costRange.to)}`],
-    ['Unterschiedliche Zeiträume', s.separatePeriods ? 'JA – Kosten und Fahrten stammen aus unterschiedlichen Zeiträumen' : 'nein'],
+    ['Zeitraum (Fahrten nach Startdatum, Kosten nach Buchungs-/Fälligkeitsdatum)', `${deDate(s.tripRange.from)} bis ${deDate(s.tripRange.to)}`],
     ['Tatsächliche Fahrten', `${deDate(s.actualTripSpan.from)} bis ${deDate(s.actualTripSpan.to)}`],
     ['Tatsächliche Kostenbuchungen', `${deDate(s.actualCostSpan.from)} bis ${deDate(s.actualCostSpan.to)}`],
     [],

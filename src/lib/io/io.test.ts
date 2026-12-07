@@ -45,7 +45,7 @@ describe('Excel-Export', () => {
     await saveExpense({ title: 'Diesel', categoryId: 'fuel', amountCents: 10001, date: '2026-03-02', allocation: 'perKm' }, undefined, db)
     const data = { trips: db.getData().trips, expenses: db.getData().expenses, persons: db.getData().persons, categories: db.getData().categories }
     const s = buildSettlement(data, { period: { kind: 'all' }, today: TODAY })
-    const wb = readXlsx(workbookToArray(buildSettlementWorkbook(s, data, { trips: 'Gesamt', costs: 'Gesamt' })))
+    const wb = readXlsx(workbookToArray(buildSettlementWorkbook(s, data, 'Gesamt')))
     expect(wb.SheetNames).toEqual(['Übersicht', 'Personenanteile', 'Ausgleich', 'Fahrten', 'Kosten', 'Berechnungsgrundlagen'])
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Personenanteile'], { header: 1 })
     const sumRow = rows.find((r) => r[0] === 'Summe')!

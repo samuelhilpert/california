@@ -307,7 +307,6 @@ export async function deleteCategory(id: string, store: DataStore = activeStore(
   await store.commit([{ type: 'delete', table: 'categories', id }])
 }
 
-// ---------- Einstellungen (gemeinsam für alle Mitglieder) ----------
 // ---------- Tankbuch (Pro-Modus, nicht Teil der Abrechnung) ----------
 export async function saveFuel(draft: FuelDraft, id?: string, store: DataStore = activeStore()): Promise<FuelFill> {
   const d = clean(draft)
@@ -347,6 +346,7 @@ export async function deletePlan(id: string, store: DataStore = activeStore()): 
   return old
 }
 
+// ---------- Einstellungen (gemeinsam für alle Mitglieder) ----------
 export async function setSetting(key: string, value: unknown, store: DataStore = activeStore()): Promise<void> {
   await store.commit([{ type: 'put', table: 'settings', value: { id: key, value } }])
 }

@@ -140,7 +140,7 @@ export function DashboardPage() {
               </ul>
             )}
             <p className="mt-3 text-xs text-slate-500 tabular">
-              {formatPricePerKm(s.pricePerKm)} · {formatKm(s.totalKm)} · {formatEuro(s.totalCostCents)} Kosten bis heute
+              Kilometerpreis {formatPricePerKm(s.pricePerKm)} · {formatKm(s.totalKm)} · {formatEuro(s.totalCostCents)} Kosten bis heute
             </p>
           </Card>
 
@@ -183,7 +183,7 @@ export function DashboardPage() {
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
                 <Stat label="Kosten bis heute" icon={<Coins className="h-4 w-4" />} value={formatEuro(s.totalCostCents)} sub={`${s.costs.length} Buchungen`} />
                 <Stat label="Kilometer bis heute" icon={<Gauge className="h-4 w-4" />} value={formatKm(s.totalKm)} />
-                <Stat label="Kosten pro km" icon={<Route className="h-4 w-4" />} value={formatPricePerKm(s.pricePerKm)} sub={s.directCostCents ? `ohne ${formatEuro(s.directCostCents)} Direktkosten` : 'Ø über alle Fahrten'} />
+                <Stat label="Kilometerpreis" icon={<Route className="h-4 w-4" />} value={formatPricePerKm(s.pricePerKm)} sub={s.directCostCents ? `Grundlage der Abrechnung, ohne ${formatEuro(s.directCostCents)} direkt zugeordnete Kosten` : 'Grundlage der Abrechnung'} />
                 <Stat label="Fahrten" icon={<Car className="h-4 w-4" />} value={formatInt(data.trips.length)} sub={s.invalidTrips.length ? `${s.invalidTrips.length} unvollständig` : undefined} />
                 <Stat label="Personen" icon={<Users className="h-4 w-4" />} value={formatInt(activePersons)} sub={data.persons.length !== activePersons ? `+ ${data.persons.length - activePersons} deaktiviert` : 'aktiv'} />
               </div>

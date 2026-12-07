@@ -112,7 +112,7 @@ function checkSettlement(s: Settlement, input: ReturnType<typeof scenario>, ctx:
   const range = s.tripRange
   // Zuordnung: Fahrten nach Startdatum, Kosten nach Fälligkeit, Zahlungen nach Datum
   expect(s.includedTrips.map((t) => t.id).sort(), ctx).toEqual(input.trips.filter((t) => inRange(t.startDate, range)).map((t) => t.id).sort())
-  for (const c of s.costs) expect(inRange(c.date, s.costRange), ctx).toBe(true)
+  for (const c of s.costs) expect(inRange(c.date, s.tripRange), ctx).toBe(true)
   for (const p of s.payments) expect(inRange(p.date, range), ctx).toBe(true)
   // „Bis …“: nichts nach dem Stichtag
   if (range.to) for (const c of s.costs) expect(c.date <= range.to, ctx).toBe(true)
@@ -203,12 +203,6 @@ describe('Gesamte Abrechnung in Zufallsszenarien', () => {
         const s = buildSettlement(input, { period, today: TODAY })
         checkSettlement(s, input, `Szenario ${seed} ${JSON.stringify(period)}`)
       }
-      // Abweichender Kostenzeitraum
-      const sep = buildSettlement(input, { period: { kind: 'year', year: 2027 }, costPeriod: { kind: 'year', year: 2026 }, today: TODAY })
-      checkSettlement(sep, input, `Szenario ${seed} getrennt`)
-      expect(sep.separatePeriods).toBe(true)
-      for (const c of sep.costs) expect(c.date.startsWith('2026')).toBe(true)
-
       // Meine Fahrten: passt zur Abrechnung „Stand heute“ des Jahres
       const s27 = buildSettlement(input, { period: { kind: 'range', from: '2027-01-01', to: TODAY }, today: TODAY })
       for (const id of IDS) {
@@ -297,8 +291,11 @@ describe('Gesamte Abrechnung in Zufallsszenarien', () => {
       const vals = Array.from({ length: 2 + Math.floor(r() * 5) }, () => Math.floor((r() - 0.5) * 100_000))
       vals.push(-sum(vals))
       const balances = vals.map((v, j) => ({ personId: `p${j}`, balanceCents: v }))
-      const t = suggestTransfers(balances)
-      expect(t.length).toBeLessThanOrEqual(balances.length - 1)
+      // Direktzahlungen von Gästen an Empfänger ändern nichts am Ergebnis
+      const guests = Array.from({ length: Math.floor(r() * 4) }, () => ({ fromPersonId: `p${Math.floor(r() * vals.length)}`, toPersonId: `p${Math.floor(r() * vals.length)}`, maxCents: Math.floor(r() * 50_000) }))
+      const t = suggestTransfers(balances, guests)
+      expect(t.length).toBeLessThanOrEqual(balances.length - 1 + guests.length)
+      expect(t.every((x) => x.amountCents > 0 && x.fromPersonId !== x.toPersonId)).toBe(true)
       const left = new Map(balances.map((x) => [x.personId, x.balanceCents]))
       for (const x of t) {
         left.set(x.fromPersonId, left.get(x.fromPersonId)! + x.amountCents)

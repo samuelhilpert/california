@@ -117,10 +117,15 @@ test('Pro-Modus: Statistik, Karte mit Ländern, Rückblick, Zusatzfelder @mobile
     await page.getByRole('button', { name: 'Tankfüllung speichern' }).click()
     await expect(page.getByLabel('Betrag')).toHaveValue('')
   }
+  await page.getByLabel('Ort / Tankstelle').fill('Aral Würzburg')
   await add('90', '50', '10000')
+  await expect(page.getByLabel('Ort / Tankstelle')).toHaveValue('')
   await add('81', '45', '10500')
   await expect(page.getByRole('cell', { name: '9,0 l/100 km' })).toBeVisible()
+  await expect(page.getByText(/Aral Würzburg ·/)).toBeVisible()
   await expectAccessible(page, 'Tankbuch')
+  // Breite Tabelle scrollt in sich, nicht die ganze Seite
+  await expectNoHorizontalOverflow(page)
   // Die Abrechnung bleibt unverändert (nur die Leasingrate aus dem Beispiel)
   await page.goto('/#/abrechnung')
   await expect(page.getByText('2.553,20 €').first()).toBeVisible()

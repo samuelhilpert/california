@@ -61,9 +61,10 @@ export function ProPage({ tab }: { tab: ProTab }) {
     <>
       <PageHeader title="Entdecken" description="Statistiken, Kalender, Karte und Rückblick – die Abrechnung bleibt unverändert." />
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <nav className="-mx-1 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1" aria-label="Bereiche">
+        {/* Am Handy zwei Zeilen statt seitlich scrollen – so sind alle Bereiche sichtbar */}
+        <nav className="grid w-full grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 sm:flex sm:w-auto" aria-label="Bereiche">
           {TABS.map((t) => (
-            <NavLink key={t.tab} to={t.to} end className={({ isActive }) => clsx('inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium', isActive ? 'bg-surface text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900')}>
+            <NavLink key={t.tab} to={t.to} end className={({ isActive }) => clsx('inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium sm:px-3', isActive ? 'bg-surface text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900')}>
               <t.icon className="hidden h-4 w-4 min-[400px]:block" /><span className="hidden sm:inline">{t.label}</span><span className="sm:hidden">{t.short}</span>
             </NavLink>
           ))}
@@ -136,7 +137,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
         <Stat label="Kilometer" icon={<Gauge className="h-4 w-4" />} value={formatKm(k.km)} sub={<>{formatInt(k.trips)} Fahrten · Ø {formatKm(Math.round(k.avgKm))}{prev && <span className="block">{pctDelta(k.km, prev.km)}</span>}</>} />
         <Stat label="Nächte im Bus" icon={<Moon className="h-4 w-4" />} value={formatInt(allNights)} sub={<>{year != null && `${u.daysOnRoad} Tage unterwegs`}{prev && <span className="block">{absDelta(allNights, prev.nights)}</span>}</>} />
         <Stat label="Kosten (fällig)" icon={<Wallet className="h-4 w-4" />} value={formatEuro(c.totalCents)} sub={prev ? pctDelta(c.totalCents, prev.cost) : undefined} />
-        <Stat label="Kosten pro km" icon={<RouteIcon className="h-4 w-4" />} value={formatPricePerKm(perKm)} sub={<>fällige Kosten ÷ km{perKm != null && perKmPrev != null && <span className="block">{pctDelta(perKm, perKmPrev)}</span>}</>} />
+        <Stat label="Gesamtkosten pro km" icon={<RouteIcon className="h-4 w-4" />} value={formatPricePerKm(perKm)} sub={<>alle fälligen Kosten inkl. direkt zugeordneter ÷ km{perKm != null && perKmPrev != null && <span className="block">{pctDelta(perKm, perKmPrev)}</span>}</>} />
       </div>
       {prev?.partial && <p className="-mt-8 text-xs text-slate-500">▲▼ Vergleich mit {prev.year} im gleichen Zeitraum (1. Januar bis {formatDate(prev.cutoff).slice(0, 6)}), damit ein laufendes Jahr fair verglichen wird.</p>}
 
@@ -180,8 +181,8 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
           </Card>
           {c.pricePerKmByYear.length >= 2 && (
             <Card>
-              <CardTitle sub="Fällige Kosten ÷ gefahrene km">Kosten pro km je Jahr</CardTitle>
-              <ColumnChart data={c.pricePerKmByYear} format={(v) => formatPricePerKm(v)} formatAxis={(v) => `${formatDecimal(v, 2)} €`} label="Kosten pro km je Jahr" height={180} />
+              <CardTitle sub="Alle fälligen Kosten inkl. direkt zugeordneter ÷ gefahrene km">Gesamtkosten pro km je Jahr</CardTitle>
+              <ColumnChart data={c.pricePerKmByYear} format={(v) => formatPricePerKm(v)} formatAxis={(v) => `${formatDecimal(v, 2)} €`} label="Gesamtkosten pro km je Jahr" height={180} />
             </Card>
           )}
         </div>

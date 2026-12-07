@@ -12,12 +12,11 @@ import { formatEuro, formatKm, formatPricePerKm, formatStamp } from '../lib/form
 import { Button, Card, CardTitle, Field, Input, Modal, Notice } from './ui'
 import { errorMessage, useFeedback } from './feedback-context'
 
-export function CloseSettlementButton({ s, data, period, costPeriod, labels }: {
+export function CloseSettlementButton({ s, data, period, label }: {
   s: Settlement
   data: AppData
   period: SettlementSnapshot['period']
-  costPeriod?: SettlementSnapshot['costPeriod']
-  labels: { trips: string; costs: string }
+  label: string
 }) {
   const { toast } = useFeedback()
   const [open, setOpen] = useState(false)
@@ -25,9 +24,8 @@ export function CloseSettlementButton({ s, data, period, costPeriod, labels }: {
   const save = async () => {
     try {
       await saveSettlementSnapshot({
-        title: title || `Abrechnung ${labels.trips}`,
+        title: title || `Abrechnung ${label}`,
         period,
-        ...(costPeriod ? { costPeriod } : {}),
         personNames: Object.fromEntries(data.persons.map((p) => [p.id, p.name])),
         categoryNames: Object.fromEntries(data.categories.map((c) => [c.id, c.name])),
         result: s,
@@ -40,14 +38,14 @@ export function CloseSettlementButton({ s, data, period, costPeriod, labels }: {
   }
   return (
     <>
-      <Button icon={<Lock className="h-4 w-4" />} onClick={() => { setTitle(`Abrechnung ${labels.trips}`); setOpen(true) }}>Abschließen</Button>
+      <Button icon={<Lock className="h-4 w-4" />} onClick={() => { setTitle(`Abrechnung ${label}`); setOpen(true) }}>Abschließen</Button>
       <Modal open={open} onClose={() => setOpen(false)} title="Abrechnung abschließen"
         description="Speichert das aktuelle Ergebnis als festen Stand. Spätere Änderungen an Fahrten oder Kosten verändern ihn nicht – Abweichungen werden angezeigt."
         footer={<><Button onClick={() => setOpen(false)}>Abbrechen</Button><Button variant="primary" onClick={() => void save()}>Abschließen</Button></>}>
         <form onSubmit={(e) => { e.preventDefault(); void save() }} className="space-y-4">
           <Field label="Titel" htmlFor="snap-title"><Input id="snap-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} /></Field>
           <dl className="grid grid-cols-2 gap-y-1 rounded-lg bg-slate-50 p-3 text-sm">
-            <dt className="text-slate-500">Zeitraum</dt><dd className="text-right">{labels.trips}{labels.costs !== labels.trips && ` (Kosten: ${labels.costs})`}</dd>
+            <dt className="text-slate-500">Zeitraum</dt><dd className="text-right">{label}</dd>
             <dt className="text-slate-500">Gesamtkosten</dt><dd className="tabular text-right">{formatEuro(s.totalCostCents)}</dd>
             <dt className="text-slate-500">Gesamtkilometer</dt><dd className="tabular text-right">{formatKm(s.totalKm)}</dd>
             <dt className="text-slate-500">Verteilt</dt><dd className="tabular text-right">{formatEuro(s.distributedCents)}</dd>
@@ -81,7 +79,7 @@ export function SettlementSnapshotList({ data }: { data: AppData }) {
     try {
       const r = sn.result as Settlement
       downloadWorkbook(
-        buildSettlementWorkbook(r, { persons: snapshotPersons(sn), categories: snapshotCategories(sn), expenses: data.expenses }, { trips: periodLabel(sn.period), costs: periodLabel(sn.costPeriod ?? sn.period) }),
+        buildSettlementWorkbook(r, { persons: snapshotPersons(sn), categories: snapshotCategories(sn), expenses: data.expenses }, periodLabel(sn.period)),
         `${sn.title.replace(/[^\wäöüÄÖÜß-]+/g, '_')}.xlsx`,
       )
     } catch (e) {
@@ -123,7 +121,7 @@ export function SettlementSnapshotList({ data }: { data: AppData }) {
         const nm = (id: string) => viewing.personNames[id] ?? 'Unbekannt'
         return (
           <Modal open onClose={() => setViewing(null)} title={viewing.title} size="lg"
-            description={<>Abgeschlossen am {formatStamp(viewing.createdAt)}{viewing.createdBy && ` von ${viewing.createdBy}`} · {periodLabel(viewing.period)}{viewing.costPeriod && ` (Kosten: ${periodLabel(viewing.costPeriod)})`}</>}
+            description={<>Abgeschlossen am {formatStamp(viewing.createdAt)}{viewing.createdBy && ` von ${viewing.createdBy}`} · {periodLabel(viewing.period)}</>}
             footer={<>
               <Button variant="danger-ghost" icon={<Trash2 className="h-4 w-4" />} onClick={() => void remove(viewing)}>Löschen</Button>
               <Button icon={<Download className="h-4 w-4" />} onClick={() => exportSnap(viewing)}>Excel-Export</Button>

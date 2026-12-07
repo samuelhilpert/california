@@ -14,7 +14,7 @@ import { balanceBreakdown } from './breakdown'
 import { expandPayments } from './recurrence'
 import { buildSettlement } from './settlement'
 import { validatePayment } from './validation'
-import { periodLabel, resolvePeriod, samePeriod, type PeriodSpec } from './period'
+import { periodLabel, resolvePeriod, type PeriodSpec } from './period'
 import type { CostEntry, Payment, PaymentEntry } from './types'
 
 const TODAY = '2027-12-31'
@@ -206,7 +206,7 @@ describe('Vorauszahlungen: ein Jahr mit sehr ungleicher Nutzung', () => {
   it('Excel-Export enthält Vorauszahlungen in der Ausgleichstabelle und in der Zahlungsliste', () => {
     const s = settle()
     const data = db.getData()
-    const wb = XLSX.read(workbookToArray(buildSettlementWorkbook(s, data, { trips: '2027', costs: '2027' })), { type: 'array' })
+    const wb = XLSX.read(workbookToArray(buildSettlementWorkbook(s, data, 'Gesamt')), { type: 'array' })
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets['Ausgleich'], { header: 1 })
     expect(rows[0]).toEqual(['Person', 'Bezahlt', 'Kostenanteil', 'Vorauszahlung gezahlt', 'Vorauszahlung erhalten', 'Ausgleich gezahlt', 'Ausgleich erhalten', 'Saldo (+ bekommt / − zahlt)'])
     const samuel = rows.find((r) => r[0] === 'Samuel')!
@@ -411,7 +411,9 @@ describe('Zufällige Szenarien (300 Durchläufe)', () => {
         const done: PaymentEntry[] = b.transfers.map((t, i) => ({ id: `x${i}`, paymentId: `x${i}`, kind: 'settlement', date: '2027-12-31', ...t }))
         const after = computeBalances(s, s.costs, [...s.payments, ...done])
         expect(after.balances.every((x) => x.balanceCents === 0), `Lauf ${run}`).toBe(true)
-        expect(b.transfers.length).toBeLessThanOrEqual(people.length - 1)
+        // Höchstens n−1 – plus je Gast-Empfänger-Paar eine, wenn der Gast außer dem Festpreis noch mehr schuldet
+        const guestPairs = new Set(s.trips.flatMap((t) => t.shares.filter((x) => x.fixed === 'guest').flatMap((g) => t.shares.filter((x) => x.fixed === 'recipient').map((r) => `${g.personId}>${r.personId}`))))
+        expect(b.transfers.length).toBeLessThanOrEqual(people.length - 1 + guestPairs.size)
       }
     }
   })
@@ -422,7 +424,6 @@ describe('Zeitraum „Bis heute“', () => {
     expect(resolvePeriod({ kind: 'until', to: '2027-06-30' })).toEqual({ from: null, to: '2027-06-30' })
     expect(periodLabel({ kind: 'until', to: '2027-06-30' })).toBe('Bis 30.06.2027')
     expect(periodLabel({ kind: 'range', from: '2027-02-01', to: '2027-01-01' })).toBe('01.01.2027 – 01.02.2027')
-    expect(samePeriod({ kind: 'until', to: '2027-06-30' }, { kind: 'all' })).toBe(false)
   })
 
   it('abgeschlossene Abrechnung „bis heute“ übersteht Backup und Wiederherstellung', async () => {

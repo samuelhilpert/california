@@ -21,8 +21,8 @@ beforeEach(async () => {
   D = (await addPerson('Dennis', db)).id
   G = (await addPerson('Gast', db)).id
 })
-const settle = (period: Parameters<typeof buildSettlement>[1]['period'] = { kind: 'all' }, today = '2027-12-31', costPeriod?: Parameters<typeof buildSettlement>[1]['period']) =>
-  buildSettlement(db.getData(), { period, costPeriod, today })
+const settle = (period: Parameters<typeof buildSettlement>[1]['period'] = { kind: 'all' }, today = '2027-12-31') =>
+  buildSettlement(db.getData(), { period, today })
 
 describe('Fehler 1: Empfänger eines Festpreises kann nicht gelöscht werden', () => {
   it('Löschen wird abgelehnt (sonst Verweis auf gelöschte Person, Backup wäre unlesbar)', async () => {
@@ -51,7 +51,7 @@ describe('Fehler 2: Excel-Export einer älteren abgeschlossenen Abrechnung', () 
       delete (b as Partial<typeof b>).advanceSentCents
       delete (b as Partial<typeof b>).advanceReceivedCents
     }
-    const wb = XLSX.read(workbookToArray(buildSettlementWorkbook(old, db.getData(), { trips: 'Gesamt', costs: 'Gesamt' })), { type: 'array' })
+    const wb = XLSX.read(workbookToArray(buildSettlementWorkbook(old, db.getData(), 'Gesamt')), { type: 'array' })
     for (const name of wb.SheetNames) {
       const errorCells = Object.entries(wb.Sheets[name]).filter(([addr, c]) => !addr.startsWith('!') && (c as XLSX.CellObject).t === 'e')
       expect(errorCells.map(([addr]) => addr), name).toEqual([])
@@ -76,9 +76,9 @@ describe('Zeiträume', () => {
     expect(settle({ kind: 'until', to: '2027-05-31' }).trips).toHaveLength(0)
     expect(settle({ kind: 'until', to: '2027-06-01' }).trips).toHaveLength(1)
   })
-  it('Zahlungen richten sich nach dem Fahrtenzeitraum, auch bei abweichendem Kostenzeitraum', async () => {
+  it('Zahlungen richten sich nach dem Zeitraum', async () => {
     await savePayment({ kind: 'advance', date: '2027-01-15', fromPersonId: D, toPersonId: K, amountCents: 1000, recurrence: { frequency: 'monthly', count: 24 } }, undefined, db)
-    const s = settle({ kind: 'year', year: 2027 }, '2027-12-31', { kind: 'year', year: 2028 })
+    const s = settle({ kind: 'year', year: 2027 }, '2027-12-31')
     expect(s.payments).toHaveLength(12)
     expect(s.payments.every((p) => p.date.startsWith('2027'))).toBe(true)
   })

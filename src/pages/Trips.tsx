@@ -1,7 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Download, MapPinned, Pencil, Plus, Route, Trash2, AlertTriangle } from 'lucide-react'
 import { useAppData, useProMode } from '../lib/store/context'
-import { deleteTrip, restoreTrip } from '../lib/store/repo'
 import { findOdometerIssues, odometerReadings, type OdometerReading } from '../lib/domain/tripChecks'
 import { validateTripForCalc } from '../lib/domain/settlement'
 import { buildTripsWorkbook, downloadWorkbook, invalidLabel } from '../lib/io/excelExport'
@@ -9,6 +8,7 @@ import type { Trip } from '../lib/domain/types'
 import { formatDate, formatEuro, formatInt, formatKm } from '../lib/format'
 import { Badge, Button, Card, EmptyState, Input, Notice, PageHeader, SearchInput, Select } from '../components/ui'
 import { TripFormModal } from '../components/TripForm'
+import { useDeleteTrip } from '../components/useDeleteTrip'
 import { Loading } from '../components/Loading'
 import { collectYears } from '../lib/years'
 import { errorMessage, useFeedback } from '../components/feedback-context'
@@ -21,7 +21,8 @@ const TripDetailModal = lazy(() => import('./pro/TripDetail').then((m) => ({ def
 
 export function TripsPage() {
   const data = useAppData()
-  const { confirm, toast } = useFeedback()
+  const { toast } = useFeedback()
+  const remove = useDeleteTrip()
   const [pro] = useProMode()
   const [detail, setDetail] = useState<Trip | null>(null)
   const [query, setQuery] = useState('')
@@ -74,21 +75,6 @@ export function TripsPage() {
     setEditing(undefined)
     setPrefill({ startDate: prev?.endDate ?? prev?.startDate ?? next?.startDate, odoStart: fromKm, odoEnd: toKm, note: 'Nachgetragen (Kilometerlücke)' })
     setFormOpen(true)
-  }
-  const remove = async (t: Trip) => {
-    const ok = await confirm({
-      title: 'Fahrt löschen?',
-      message: <>Die Fahrt vom <strong>{formatDate(t.startDate)}</strong> über {formatKm(t.km)} wird endgültig gelöscht. Die Abrechnung wird neu berechnet.</>,
-      confirmLabel: 'Löschen',
-      danger: true,
-    })
-    if (!ok) return
-    try {
-      const removed = await deleteTrip(t.id)
-      toast('Fahrt wurde gelöscht.', 'success', removed ? { label: 'Rückgängig', onClick: async () => { await restoreTrip(removed); toast('Fahrt wurde wiederhergestellt.') } } : undefined)
-    } catch (e) {
-      toast(errorMessage(e), 'error')
-    }
   }
   const exportXlsx = () => {
     try {
@@ -240,21 +226,19 @@ export function TripsPage() {
             {/* Mobile Karten */}
             <ul className="divide-y divide-slate-100 md:hidden">
               {filtered.map((t) => (
-                <li key={t.id} className="flex gap-3 p-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
+                <li key={t.id} className="flex items-start">
+                  {/* Ganze Zeile öffnet die Fahrt; Löschen gibt es im Formular */}
+                  <button type="button" onClick={() => openEdit(t)} className="min-w-0 flex-1 p-4 text-left active:bg-slate-50">
+                    <span className="sr-only">Fahrt bearbeiten: </span>
+                    <span className="flex items-baseline justify-between gap-2">
                       <span className="font-medium text-slate-900">{formatDate(t.startDate)}{t.endDate && t.endDate !== t.startDate && <span className="font-normal text-slate-500"> – {formatDate(t.endDate)}</span>}</span>
                       <span className="tabular font-semibold text-slate-900">{formatKm(t.km)}</span>
-                    </div>
-                    <div className="mt-0.5 text-sm"><RouteLines trip={t} empty={null} /></div>
-                    <div className="mt-2 flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}{!!t.takeovers?.length && <Badge tone="blue">Kosten übernommen</Badge>}{!!t.costSplitIds && <Badge tone="blue">Kosten aufgeteilt</Badge>}</div>
-                    {t.note && <div className="mt-1.5 text-xs text-slate-500">{t.note}</div>}
-                  </div>
-                  <div className="flex flex-col">
-                    {pro && <Button variant="ghost" size="icon" onClick={() => setDetail(t)} aria-label="Fahrt-Details mit Karte"><MapPinned className="h-4 w-4" /></Button>}
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(t)} aria-label="Fahrt bearbeiten"><Pencil className="h-4 w-4" /></Button>
-                    <Button variant="danger-ghost" size="icon" onClick={() => void remove(t)} aria-label="Fahrt löschen"><Trash2 className="h-4 w-4" /></Button>
-                  </div>
+                    </span>
+                    <span className="block mt-0.5 text-sm"><RouteLines trip={t} empty={null} /></span>
+                    <span className="mt-2 flex flex-wrap gap-1">{t.personIds.map((id) => <PersonChip key={id} id={id} />)}{t.fixedPriceCents != null && <Badge tone="amber">Festpreis {formatEuro(t.fixedPriceCents)}</Badge>}{!!t.takeovers?.length && <Badge tone="blue">Kosten übernommen</Badge>}{!!t.costSplitIds && <Badge tone="blue">Kosten aufgeteilt</Badge>}</span>
+                    {t.note && <span className="block mt-1.5 text-xs text-slate-500">{t.note}</span>}
+                  </button>
+                  {pro && <Button variant="ghost" size="icon" className="mr-2 mt-3" onClick={() => setDetail(t)} aria-label="Fahrt-Details mit Karte"><MapPinned className="h-4 w-4" /></Button>}
                 </li>
               ))}
             </ul>
@@ -286,8 +270,8 @@ function RouteLines({ trip, empty = <span className="text-slate-500">–</span> 
   if (!r) return <>{empty}</>
   return (
     <>
-      <div className="text-slate-700" title={fullRoute(trip)}>{r.title}</div>
-      {r.sub && <div className="text-xs text-slate-500">{r.sub}</div>}
+      <span className="block text-slate-700" title={fullRoute(trip)}>{r.title}</span>
+      {r.sub && <span className="block text-xs text-slate-500">{r.sub}</span>}
     </>
   )
 }

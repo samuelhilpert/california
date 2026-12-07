@@ -3,7 +3,7 @@
 Gemeinsames Fahrtenbuch mit fairer, centgenauer Kostenverteilung für unseren VW California.
 Alle Mitglieder arbeiten auf **einem gemeinsamen Datenstand** (Firebase). Die App funktioniert auch **offline** und lässt sich auf dem Handy wie eine App installieren.
 
-**Funktionen:** Fahrtenbuch, Kosten (einmalig, monatlich, jährlich, auf Monate verteilt), Abrechnung nach Kilometerpreis, Ausgleich „wer schuldet wem“, abgeschlossene Abrechnungen, Excel-Export, Backup, Mitgliederverwaltung, dunkles Design.
+**Funktionen:** Fahrtenbuch, Kosten (einmalig, monatlich, jährlich, auf Monate verteilt), Abrechnung nach Kilometerpreis, Festpreis für Gäste, Kosten aufteilen oder übernehmen, Vorauszahlungen (Abschläge), Ausgleich „wer schuldet wem“, abgeschlossene Abrechnungen, Excel-Export, Backup, Mitgliederverwaltung, dunkles Design.
 
 ---
 
@@ -55,16 +55,17 @@ npx firebase deploy --only hosting,firestore:rules,firestore:indexes
 
 Unter *Einstellungen → Pro-Modus* (je Konto, auf allen Geräten) erscheint der Bereich **Entdecken**:
 
+- **Meine Fahrten:** persönliche Statistik je Person – eigene Fahrten, Kilometer, Nächte und Kostenanteil, auch Fahrten, bei denen man nur mitzahlt.
 - **Statistik:** Kilometer und Kosten je Monat/Jahr, je Person, wer was bezahlt hat, Kosten pro km, Kalender „Wann war der Bus unterwegs?“, Nächte je Person.
 - **Kalender:** Monatsansicht, wer den Bus wann hatte (Farbe je Person); Klick auf eine Fahrt öffnet die Fahrt-Details. Fahrten lassen sich vorab **planen** (Reservierung, gestrichelt) – mit Hinweis bei Überschneidungen und „Als Fahrt eintragen“ nach der Fahrt. Eigene Sammlung `plans` – **nicht** Teil von Abrechnung und Statistik.
-- **Tankbuch:** Tankfüllungen mit Betrag, Litern, Kilometerstand und „voll getankt“; Verbrauch je Tankfüllung nach der Volltank-Methode. Eigene Sammlung `fuel` – **nicht** Teil von Abrechnung und Ausgleich (Sprit zahlt jeder selbst).
+- **Tankbuch:** ein reines Protokoll – Tankfüllungen mit Ort, Betrag, Litern, Kilometerstand und „voll getankt“; Verbrauch je Tankfüllung nach der Volltank-Methode. Eigene Sammlung `fuel` – **nicht** Teil von Abrechnung und Ausgleich (Sprit zahlt jeder selbst).
 - **Karte & Länder:** eigene Kartengrundlage mit Ländergrenzen, besuchte Länder eingefärbt, Ziele und Zwischenstationen als Punkte; beim Hineinzoomen blendet OpenStreetMap ein. Filter: Auto oder einzelne Person. Klick auf Land oder Ziel zoomt hin.
 - **Leasing-Kilometer:** Vertrag einmal eintragen (Beginn, Laufzeit, km pro Jahr, optional Kilometerstand bei Übergabe, Preise je Mehr-/Minderkilometer und Toleranz) – die App zeigt Verbrauch des Kontingents, Prognose zum Vertragsende und die voraussichtliche Nachzahlung oder Gutschrift.
 - **Vorjahresvergleich** an den Kennzahlen (im laufenden Jahr mit dem gleichen Zeitraum des Vorjahres).
 - **Fahrt-Details** im Fahrtenbuch: kleine Karte mit Start, Zwischenstationen und Ziel, Kosten der Fahrt je Person, Länder.
 - **Erfolge:** Abzeichen für das Auto oder jede Person (Kilometer, Nächte, Länder, lange Touren, Wochenend- und Wintertrips …) mit Datum bzw. Fortschritt.
 - **Jahresrückblick** zum Teilen.
-- Zusatzfeld **Zwischenstationen** bei Fahrten (eine lange Reise bleibt eine Fahrt mit einer Kilometerzahl).
+- Zusatzfeld **Zwischenstationen** bei Fahrten (eine lange Reise bleibt eine Fahrt mit einer Kilometerzahl). Sind Start und Ziel gleich (z. B. der Heimatort), gilt die Fahrt als **Rundreise**: Als Ziele zählen dann die Stationen („Rundreise ab …“).
 
 Der Pro-Modus ändert nie die Abrechnung – alle sehen dieselben Zahlen. Orte werden über OpenStreetMap (Nominatim) gesucht und je Gerät im Browser zwischengespeichert. Ländergrenzen: Natural Earth 1:50 Mio. (gemeinfrei), vereinfacht in `public/geo/laender.json`.
 
@@ -86,7 +87,7 @@ Reine, UI-unabhängige Funktionen in `src/lib/domain/`, vollständig getestet.
 
 1. **Gesamtkosten** des Kostenzeitraums, getrennt nach Verteilungsart
 2. **Gesamtkilometer** aller gültigen Fahrten. Jede Fahrt hat genau *einen* km-Wert, egal wie viele Personen beteiligt sind.
-3. **Kilometerpreis** = km-bezogene Kosten ÷ Gesamtkilometer
+3. **Kilometerpreis** = km-bezogene Kosten ÷ Gesamtkilometer (Grundlage der Abrechnung; die Statistik zeigt zusätzlich die **Gesamtkosten pro km** inkl. direkt zugeordneter Kosten)
 4. **Fahrtkosten** = km der Fahrt × Kilometerpreis
 5. **Anteil je Person** = Fahrtkosten ÷ Anzahl Beteiligte
 6. **Direkt zugeordnete Kosten** (z. B. Stellplatz nur für zwei) zählen nicht zum km-Preis und werden zu gleichen Teilen auf die gewählten Personen verteilt.
@@ -97,15 +98,21 @@ Beispiel: 600 € / 1.000 km = 0,60 €/km. Eine Fahrt mit 200 km und zwei Perso
 
 **Randfälle:** Ohne Fahrten oder bei 0 km gibt es keinen km-Preis (keine Division durch null). Die Kosten werden als „nicht verteilt“ ausgewiesen und es erscheint ein Hinweis. Fahrten mit ungültigen Angaben werden aufgelistet und nicht berücksichtigt.
 
-**Zeiträume:** Eine Fahrt zählt im Zeitraum ihres **Startdatums**, eine Kostenbuchung im Zeitraum ihres **Fälligkeitsdatums**. Ein abweichender Kostenzeitraum ist möglich und wird deutlich als Warnung angezeigt.
+**Zeiträume:** Eine Fahrt zählt im Zeitraum ihres **Startdatums**, eine Kostenbuchung im Zeitraum ihres **Fälligkeitsdatums**. Fahrten, Kosten und Zahlungen gelten immer für denselben Zeitraum. Zur Wahl stehen **„Bis heute“** (Standard: alles bis zum aktuellen Tag, ohne künftige Leasingraten und Abschläge – so entstehen keine scheinbaren Schulden), **„Gesamt“** (mit allen künftigen Raten), **„Seit letzter Abrechnung“** (ab dem Tag nach dem Ende der zuletzt abgeschlossenen Abrechnung bis heute) und ein **Jahr**. Die Übersicht zeigt immer den „Stand heute“.
 
 **Wiederkehrende Kosten** werden nicht kopiert, sondern bei jeder Berechnung je Fälligkeit mit fester ID (`<ausgabe>#2026-03`) abgeleitet. Doppelbuchungen sind damit ausgeschlossen. Bei fester Anzahl zählen alle Raten, wie in der Excel-Datei. Unbefristete Kosten zählen bis zum Ende des Zeitraums bzw. bis heute.
 
 **Auf Monate verteilen:** Eine Fälligkeit (z. B. Jahresversicherung) lässt sich centgenau auf *n* Monate verteilen. Das ist wichtig für Monatsabrechnungen.
 
-**Ausgleich:** Saldo = bezahlte Kosten − Kostenanteil + geleistete − erhaltene Ausgleichszahlungen. Vorgeschlagen werden möglichst wenige Überweisungen (höchstens n−1). Mit „Als bezahlt erfassen“ wird eine Überweisung als Zahlung gespeichert. Kosten ohne Zahler (gemeinsames Konto) werden separat ausgewiesen.
+**Festpreis (nur Gäste):** Fährt kein registriertes Mitglied mit, kann die Fahrt einen Festpreis haben. Die Gäste tragen genau diesen Betrag. Kilometer und Fahrtkosten werden stattdessen den gewählten Empfängern angerechnet, die im Gegenzug den Festpreis gutgeschrieben bekommen – beides zu gleichen Teilen. Angezeigt wird die Differenz zwischen Fahrtkosten und Festpreis. Hat der Gast schon bezahlt, legt die App eine mit der Fahrt verknüpfte Ausgleichszahlung an.
 
-**Kilometerstand-Prüfung:** Lücken zwischen aufeinanderfolgenden Fahrten (Ende 1.020 → nächster Beginn 1.400) werden gemeldet. Diese Kilometer zahlt sonst niemand, und der km-Preis steigt für alle. Lücken lassen sich per Klick als Fahrt nachtragen. Überschneidungen deuten auf Doppel- oder Tippfehler hin.
+**Kosten aufteilen:** Die Fahrtkosten tragen statt der Fahrenden die gewählten Personen zu gleichen Teilen (z. B. Werkstattfahrt für alle). Fahrt und Kilometer bleiben bei den Fahrenden.
+
+**Kosten übernehmen:** Jemand zahlt den Anteil einer mitfahrenden Person ganz oder für einige Kilometer; mehrere können zum selben Anteil beitragen. Nur das Geld wandert – Kilometer und Statistik bleiben bei den Fahrenden. Aufteilen, Übernehmen und Festpreis schließen sich gegenseitig aus.
+
+**Ausgleich:** Saldo = bezahlte Kosten − Kostenanteil + geleistete − erhaltene Zahlungen. Zahlungen sind entweder **Vorauszahlungen** (Abschläge, z. B. monatlich per Dauerauftrag an die Person, die die Leasingrate zahlt) oder **Ausgleichszahlungen**; beide zählen gleich und werden nur getrennt ausgewiesen. Daueraufträge werden wie wiederkehrende Kosten je Fälligkeit abgeleitet. Vorgeschlagen werden möglichst wenige Überweisungen (höchstens n−1). Gäste zahlen ihren Festpreis dabei direkt an die Empfänger, für die sie gefahren sind; den Rest gleichen die Mitglieder unter sich aus. Mit „Als bezahlt erfassen“ wird eine Überweisung als Zahlung gespeichert. Kosten ohne Zahler (gemeinsames Konto) werden separat ausgewiesen. Je Person lässt sich der Rechenweg zum Saldo aufklappen.
+
+**Kilometerstand-Prüfung:** Lücken zwischen aufeinanderfolgenden Fahrten (Ende 1.020 → nächster Beginn 1.400) werden gemeldet. Diese Kilometer zahlt sonst niemand, und der km-Preis steigt für alle. Lücken lassen sich per Klick als Fahrt nachtragen. Überschneidungen deuten auf Doppel- oder Tippfehler hin. Fahrten, bei denen nur die Kilometer erfasst sind, füllen eine Lücke dazwischen. Für die Anzeige schreibt die App ihren Kilometerstand von der Nachbarfahrt fort (gespeichert wird nichts); eine neue Fahrt beginnt mit dem letzten Stand.
 
 **Abgeschlossene Abrechnungen** speichern das Ergebnis samt Namen fest. Ändern sich später Daten im Zeitraum, zeigt die App die Abweichung an.
 

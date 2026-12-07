@@ -58,8 +58,3 @@ export function periodLabel(spec: PeriodSpec): string {
     }
   }
 }
-
-export function samePeriod(a: PeriodSpec, b: PeriodSpec): boolean {
-  const ra = resolvePeriod(a), rb = resolvePeriod(b)
-  return ra.from === rb.from && ra.to === rb.to
-}

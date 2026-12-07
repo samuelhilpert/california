@@ -133,7 +133,7 @@ export function SettingsPage() {
             <div>
               <h2 id="pro-title" className="flex items-center gap-2 font-semibold text-slate-900"><Sparkles className="h-5 w-5 text-brand-700" />Pro-Modus</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Zusätzlich: Statistiken, Karte „Wo war der Camper?“, besuchte Länder, Jahresrückblick, Zwischenstationen bei Fahrten und Liter beim Tanken.
+                Zusätzlich: Statistik, Meine Fahrten, Kalender, Tankbuch, Karte & Länder, Jahresrückblick, Erfolge und Leasing-Kilometer – dazu Zwischenstationen bei Fahrten.
                 Die Abrechnung bleibt für alle gleich. Gilt für dein Konto auf allen Geräten.
               </p>
             </div>

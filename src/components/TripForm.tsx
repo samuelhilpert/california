@@ -14,6 +14,7 @@ import { Button, Disclosure, Field, Input, Modal, Notice, Select, Textarea } fro
 import { PersonMultiSelect } from './PersonMultiSelect'
 import { CostPreview } from './TripCost'
 import { errorMessage, useFeedback } from './feedback-context'
+import { useDeleteTrip } from './useDeleteTrip'
 import { useAppData, useMyPerson, useProMode } from '../lib/store/context'
 
 interface Props {
@@ -38,6 +39,7 @@ export function TripFormModal(props: Props) {
 
 function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, onSaved }: Props) {
   const { toast, confirm } = useFeedback()
+  const removeTrip = useDeleteTrip()
   const init = trip ?? prefill
   const me = useMyPerson()
   const [pro] = useProMode()
@@ -216,6 +218,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
       description="Jede Fahrt zählt einmal mit ihren Kilometern – egal wie viele Personen beteiligt sind."
       footer={
         <>
+          {trip && <Button variant="danger-ghost" icon={<Trash2 className="h-4 w-4" />} className="sm:mr-auto" onClick={async () => { if (await removeTrip(trip)) onClose() }}>Löschen</Button>}
           <Button onClick={onClose}>Abbrechen</Button>
           <Button variant="primary" onClick={() => void submit()} disabled={saving}>
             {trip ? 'Änderungen speichern' : 'Fahrt speichern'}

@@ -8,7 +8,8 @@ import { todayIso } from '../lib/domain/dates'
 import { buildSettlementWorkbook, downloadWorkbook, invalidLabel } from '../lib/io/excelExport'
 import { formatDate, formatDateSpan, formatEuro, formatKm, formatPricePerKm } from '../lib/format'
 import { Badge, Bar, Button, Card, CardTitle, EmptyState, Notice, PageHeader, Stat } from '../components/ui'
-import { PeriodPicker } from '../components/PeriodPicker'
+import { PeriodPicker, type PeriodChoice } from '../components/PeriodPicker'
+import { sinceLastSettlement } from '../lib/snapshots'
 import { collectYears } from '../lib/years'
 import { Loading } from '../components/Loading'
 import { BalancePanel } from '../components/BalancePanel'
@@ -19,36 +20,39 @@ import { CloseSettlementButton, SettlementSnapshotList } from '../components/Set
 import { errorMessage, useFeedback } from '../components/feedback-context'
 import { PersonChip } from '../components/Person'
 
+/** Am Handy wird jede Tabellenzeile zur Karte: links Datum und Strecke, rechts Kosten und km, darunter die Anteile. */
+const CARD_ROW = 'max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:gap-x-3 max-sm:px-4 max-sm:py-3'
+
 const STORAGE_KEY = 'settlement-period'
 
-function loadPeriod(): { period: PeriodSpec; costPeriod: PeriodSpec | null } {
+/** Zuletzt gewählter Zeitraum; Standard ist „Bis heute“ (ohne künftige Raten und Abschläge). */
+function loadChoice(): PeriodChoice {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const v = JSON.parse(raw)
-      const ok = (p: unknown) => typeof p === 'object' && p != null && ['all', 'until', 'year', 'month', 'range'].includes((p as PeriodSpec).kind)
-      // „Bis heute“ gilt immer bis zum aktuellen Tag, nicht bis zum Tag der letzten Auswahl
-      const fresh = (p: PeriodSpec): PeriodSpec => (p.kind === 'until' ? { kind: 'until', to: todayIso() } : p)
-      if (ok(v?.period) && (v.costPeriod == null || ok(v.costPeriod))) return { period: fresh(v.period), costPeriod: v.costPeriod ? fresh(v.costPeriod) : null }
-    }
+    const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as PeriodChoice | null
+    if (v && (['until', 'all', 'since'].includes(v.kind) || (v.kind === 'year' && Number.isInteger(v.year)))) return v
   } catch {
     /* Browser-Speicher nicht verfügbar */
   }
-  return { period: { kind: 'all' }, costPeriod: null }
+  return { kind: 'until' }
 }
 
 export function SettlementPage() {
   const data = useAppData()
   const { toast } = useFeedback()
-  const [{ period, costPeriod }, setPeriods] = useState(loadPeriod)
+  const [choice, setChoice] = useState(loadChoice)
   const [openPerson, setOpenPerson] = useState<string | null>(null)
   const today = todayIso()
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ period, costPeriod })) } catch { /* ignorieren */ }
-  }, [period, costPeriod])
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(choice)) } catch { /* ignorieren */ }
+  }, [choice])
 
-  const s = useMemo(() => (data ? buildSettlement(data, { period, costPeriod: costPeriod ?? undefined, today }) : undefined), [data, period, costPeriod, today])
+  const since = useMemo(() => sinceLastSettlement(data.settlements, today), [data.settlements, today])
+  const period = useMemo((): PeriodSpec => (choice.kind === 'all' ? { kind: 'all' }
+    : choice.kind === 'year' ? { kind: 'year', year: choice.year }
+    : choice.kind === 'since' && since.from ? { kind: 'range', from: since.from, to: today }
+    : { kind: 'until', to: today }), [choice, since.from, today])
+  const s = useMemo(() => (data ? buildSettlement(data, { period, today }) : undefined), [data, period, today])
 
   if (!data || !s) return <Loading />
 
@@ -61,12 +65,12 @@ export function SettlementPage() {
   const hasFixed = s.trips.some((t) => t.fixedPriceCents != null)
   const hasTakeover = s.trips.some((t) => t.takeovers?.length || t.split)
   const split = s.directCostCents > 0 || hasFixed || hasTakeover
-  const labels = { trips: periodLabel(period), costs: periodLabel(costPeriod ?? period) }
+  const label = periodLabel(period)
 
   const exportXlsx = () => {
     try {
-      const name = labels.trips.replace(/[^\wäöüÄÖÜß-]+/g, '_')
-      downloadWorkbook(buildSettlementWorkbook(s, data, labels), `Abrechnung_${name}_${today}.xlsx`)
+      const name = label.replace(/[^\wäöüÄÖÜß-]+/g, '_')
+      downloadWorkbook(buildSettlementWorkbook(s, data, label), `Abrechnung_${name}_${today}.xlsx`)
       toast('Abrechnung wurde als Excel-Datei exportiert.')
     } catch (e) {
       toast(errorMessage(e), 'error')
@@ -79,7 +83,7 @@ export function SettlementPage() {
         title="Abrechnung"
         description="Kosten werden über den Kilometerpreis fair auf die Beteiligten jeder Fahrt verteilt."
         actions={<>
-          <CloseSettlementButton s={s} data={data} period={period} costPeriod={costPeriod ?? undefined} labels={labels} />
+          <CloseSettlementButton s={s} data={data} period={period} label={label} />
           <Button icon={<Download className="h-4 w-4" />} onClick={exportXlsx}>Excel-Export</Button>
         </>}
       />
@@ -88,27 +92,16 @@ export function SettlementPage() {
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
             <div className="text-sm font-medium text-slate-700">Abrechnungszeitraum</div>
-            <PeriodPicker value={period} onChange={(p) => setPeriods((x) => ({ ...x, period: p }))} years={years} idPrefix="trip" />
+            <PeriodPicker value={choice.kind === 'since' && !since.from ? { kind: 'until' } : choice} onChange={setChoice} years={years} sinceFrom={since.from} sinceHint={since.hint} />
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-brand-700" checked={costPeriod != null}
-              onChange={(e) => setPeriods((x) => ({ ...x, costPeriod: e.target.checked ? x.period : null }))} />
-            Abweichenden Zeitraum für Kosten verwenden
-          </label>
-          {costPeriod && (
-            <div className="flex flex-col gap-2 rounded-lg bg-amber-50 p-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="text-sm font-medium text-amber-900">Kostenzeitraum</div>
-              <PeriodPicker value={costPeriod} onChange={(p) => setPeriods((x) => ({ ...x, costPeriod: p }))} years={years} idPrefix="cost" />
-            </div>
-          )}
           <div className="grid gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500 sm:grid-cols-2">
             <div className="flex items-start gap-2">
               <CalendarRange className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span><strong className="font-medium text-slate-700">Fahrten ({labels.trips}):</strong> nach Startdatum · tatsächlich {formatDateSpan(s.actualTripSpan.from, s.actualTripSpan.to)}</span>
+              <span><strong className="font-medium text-slate-700">Fahrten ({label}):</strong> nach Startdatum · tatsächlich {formatDateSpan(s.actualTripSpan.from, s.actualTripSpan.to)}</span>
             </div>
             <div className="flex items-start gap-2">
               <CalendarRange className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span><strong className="font-medium text-slate-700">Kosten ({labels.costs}):</strong> nach Buchungs-/Fälligkeitsdatum · tatsächlich {formatDateSpan(s.actualCostSpan.from, s.actualCostSpan.to)}</span>
+              <span><strong className="font-medium text-slate-700">Kosten ({label}):</strong> nach Buchungs-/Fälligkeitsdatum · tatsächlich {formatDateSpan(s.actualCostSpan.from, s.actualCostSpan.to)}</span>
             </div>
           </div>
         </div>
@@ -123,7 +116,7 @@ export function SettlementPage() {
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Gesamtkosten" value={formatEuro(s.totalCostCents)} sub={s.directCostCents ? `${formatEuro(s.perKmCostCents)} km-bezogen · ${formatEuro(s.directCostCents)} direkt` : `${s.costs.length} Buchungen`} />
         <Stat label="Gesamtkilometer" value={formatKm(s.totalKm)} sub={`${s.tripCount} Fahrten`} />
-        <Stat label="Kilometerpreis" value={formatPricePerKm(s.pricePerKm)} sub={s.pricePerKm != null ? `${formatEuro(s.perKmCostCents)} ÷ ${formatKm(s.totalKm)}` : 'keine Kilometer im Zeitraum'} />
+        <Stat label="Kilometerpreis" value={formatPricePerKm(s.pricePerKm)} sub={s.pricePerKm != null ? `${formatEuro(s.perKmCostCents)} km-bezogene Kosten ÷ ${formatKm(s.totalKm)}` : 'keine Kilometer im Zeitraum'} />
         <Stat label="Verteilt" value={formatEuro(s.distributedCents)} sub={s.undistributedCents ? <span className="text-amber-700">{formatEuro(s.undistributedCents)} nicht verteilt</span> : 'centgenau aufgeteilt'} />
       </div>
 
@@ -307,7 +300,7 @@ export function SettlementPage() {
       </Card>
 
       <div className="mb-6">
-        <BalancePanel s={s} persons={data.persons} payments={data.payments} periodLabel={labels.trips} />
+        <BalancePanel s={s} persons={data.persons} payments={data.payments} periodLabel={label} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">
@@ -317,8 +310,8 @@ export function SettlementPage() {
             <EmptyState title="Keine Fahrten im Zeitraum" />
           ) : (
             <div className="max-h-[480px] overflow-auto" tabIndex={0} role="region" aria-label="Aufschlüsselung nach Fahrten">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-surface">
+              <table className="w-full text-sm max-sm:block">
+                <thead className="sticky top-0 bg-surface max-sm:hidden">
                   <tr className="border-y border-slate-200 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
                     <th className="px-4 py-2.5">Datum</th>
                     <th className="px-4 py-2.5 text-right">km</th>
@@ -326,12 +319,12 @@ export function SettlementPage() {
                     <th className="px-4 py-2.5">Anteile</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 max-sm:block">
                   {s.trips.map((t) => {
                     const trip = tripMap.get(t.tripId)
                     return (
-                      <tr key={t.tripId} className="align-top">
-                        <td className="whitespace-nowrap px-4 py-2.5">
+                      <tr key={t.tripId} className={clsx('align-top', CARD_ROW)}>
+                        <td className="whitespace-nowrap px-4 py-2.5 max-sm:col-start-1 max-sm:row-span-2 max-sm:row-start-1 max-sm:p-0">
                           {formatDate(trip?.startDate)}
                           {trip && tripRoute(trip) && (
                             <div className="whitespace-normal text-xs text-slate-500" title={fullRoute(trip)}>
@@ -340,8 +333,8 @@ export function SettlementPage() {
                             </div>
                           )}
                         </td>
-                        <td className="tabular whitespace-nowrap px-4 py-2.5 text-right">{formatKm(t.km)}</td>
-                        <td className="tabular px-4 py-2.5 text-right font-medium">
+                        <td className="tabular whitespace-nowrap px-4 py-2.5 text-right max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0 max-sm:text-xs max-sm:text-slate-500">{formatKm(t.km)}</td>
+                        <td className="tabular px-4 py-2.5 text-right font-medium max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
                           {formatEuro(t.costCents)}
                           {t.fixedPriceCents != null && (
                             <div className="max-w-48 text-xs font-normal text-slate-500">
@@ -349,7 +342,7 @@ export function SettlementPage() {
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-4 py-2.5 max-sm:col-span-2 max-sm:row-start-3 max-sm:p-0 max-sm:pt-2">
                           <div className="flex flex-wrap gap-1">
                             {/* Endbeträge – nach Aufteilung, Übernahmen bzw. Festpreis; die Zeilen darunter erklären sie */}
                             {[...(trip?.personIds ?? []).filter((id) => !tripPayers(t).some((x) => x.personId === id)).map((personId) => ({ personId, cents: 0 })), ...tripPayers(t)]
@@ -372,11 +365,11 @@ export function SettlementPage() {
                   {s.invalidTrips.map((it) => {
                     const trip = tripMap.get(it.tripId)
                     return (
-                      <tr key={it.tripId} className="bg-amber-50/60 text-amber-900">
-                        <td className="px-4 py-2.5">{formatDate(trip?.startDate)}</td>
-                        <td className="px-4 py-2.5 text-right">{trip ? formatKm(trip.km) : '–'}</td>
-                        <td className="px-4 py-2.5 text-right">–</td>
-                        <td className="px-4 py-2.5 text-xs">Nicht berücksichtigt: {invalidLabel(it.reason)}</td>
+                      <tr key={it.tripId} className={clsx('bg-amber-50/60 text-amber-900', CARD_ROW)}>
+                        <td className="px-4 py-2.5 max-sm:p-0">{formatDate(trip?.startDate)}</td>
+                        <td className="px-4 py-2.5 text-right max-sm:p-0">{trip ? formatKm(trip.km) : '–'}</td>
+                        <td className="px-4 py-2.5 text-right max-sm:hidden">–</td>
+                        <td className="px-4 py-2.5 text-xs max-sm:col-span-2 max-sm:p-0 max-sm:pt-1">Nicht berücksichtigt: {invalidLabel(it.reason)}</td>
                       </tr>
                     )
                   })}

@@ -136,7 +136,7 @@ test('Kosten aufteilen und übernehmen, Rundreise, berechnete Kilometerstände, 
 
   // --- Abrechnung: 1,00 €/km; Konrad 1.000 − 450 = +550, Dennis −200, Samuel −350
   await page.goto('/#/abrechnung')
-  await expect(page.getByText(/1,00\s€\/km/).first()).toBeVisible()
+  await expect(page.getByText(/1,000\s€\/km/).first()).toBeVisible()
   const region = page.getByRole('region', { name: 'Salden je Person' })
   const balance = region.locator('table').first()
   const row = (n: string) => balance.locator(':scope > tbody > tr').filter({ has: page.getByRole('button', { name: new RegExp(`^${n}: Rechenweg`) }) })
@@ -149,7 +149,7 @@ test('Kosten aufteilen und übernehmen, Rundreise, berechnete Kilometerstände, 
   // Rechenweg Samuel: 400 km + halbe Rundreise nach km, 150 km übernommen, Aufteilung statt 150 € nur 100 €
   const way = region.locator('table table')
   await row('Samuel').click()
-  await expect(way).toContainText(/550 km × 1,00\s€\/km/)
+  await expect(way).toContainText(/550 km × 1,000\s€\/km/)
   await expect(way).toContainText('Übernommen von Konrad')
   await expect(way).toContainText('+150,00')
   await expect(way).toContainText(/Fahrt aufgeteilt auf/)

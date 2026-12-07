@@ -131,6 +131,8 @@ export interface FuelFill {
   odometer?: number
   /** Bis zum Rand vollgetankt – Grundlage der Verbrauchsberechnung. */
   fullTank: boolean
+  /** Wo getankt wurde, z. B. „Aral Würzburg“ – freier Text, nur zum Nachschlagen. */
+  place?: string
   note?: string
   createdAt: string
   updatedAt: string
@@ -224,7 +226,6 @@ export interface SettlementSnapshot {
   id: string
   title: string
   period: PeriodSpec
-  costPeriod?: PeriodSpec
   /** Namen zum Zeitpunkt des Abschlusses (Personen können später umbenannt werden). */
   personNames: Record<string, string>
   categoryNames: Record<string, string>

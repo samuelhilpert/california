@@ -120,7 +120,7 @@ test('Vorauszahlungen: Daueraufträge, Anrechnung im Ausgleich, Bearbeiten, Lös
   await expect(way).toContainText('10 Buchungen')
   await expect(way).toContainText('+5.000,00')
   await expect(way).toContainText('Kilometerkosten')
-  await expect(way).toContainText(/6\.500 km × 0,65\s€\/km/)
+  await expect(way).toContainText(/6\.500 km × 0,650\s€\/km/)
   await expect(way).toContainText('−4.225,00')
   await expect(way).toContainText('von Dennis')
   await expect(way).toContainText('10 Abschläge')
@@ -146,12 +146,13 @@ test('Vorauszahlungen: Daueraufträge, Anrechnung im Ausgleich, Bearbeiten, Lös
   await expectNoHorizontalOverflow(page)
   await expectAccessible(page, 'Ausgleich mit Vorauszahlungen')
 
-  // Monatsansicht: je Dauerauftrag genau ein Abschlag
-  await page.getByRole('tab', { name: 'Monat' }).first().click()
+  // Ohne abgeschlossene Abrechnung gibt es kein „Seit letzter Abrechnung“
+  await expect(page.getByRole('tab', { name: 'Seit letzter Abrechnung' })).toBeDisabled()
+  // Jahresansicht: alle Abschläge liegen 2026
+  await page.getByRole('tab', { name: 'Jahr' }).first().click()
   await page.getByLabel('Jahr').first().selectOption('2026')
-  await page.getByLabel('Monat').first().selectOption({ label: 'März' })
-  await expect(dennisSeries).toContainText('im Zeitraum 1×')
-  await expect(dennisSeries).toContainText('200,00')
+  await expect(dennisSeries).toContainText('im Zeitraum 10×')
+  await expect(dennisSeries).toContainText('2.000,00')
   await page.getByRole('tab', { name: 'Gesamt' }).first().click()
   await expect(dennisSeries).toContainText('im Zeitraum 10×')
   // „Bis heute“: alle Beispieldaten liegen in der Vergangenheit → gleiche Salden wie „Gesamt“

@@ -201,7 +201,6 @@ describe('buildSettlement – Zeiträume', () => {
     expect(s.totalCostCents).toBe(31915 + 40000)
     expect(s.totalKm).toBe(300)
     expect(share(s, 'b')).toBe(71915)
-    expect(s.separatePeriods).toBe(false)
     expect(s.notices.some((n) => n.code === 'crossing-trips')).toBe(true)
   })
   it('Jahr: 12 Leasingraten, Fahrten des Jahres', () => {
@@ -217,16 +216,11 @@ describe('buildSettlement – Zeiträume', () => {
     expect(s.totalKm).toBe(450)
     expect(s.notices.some((n) => n.code === 'future-costs')).toBe(true)
   })
-  it('Freier Zeitraum mit unterschiedlichem Kostenzeitraum wird gekennzeichnet', () => {
-    const s = buildSettlement(
-      { trips, expenses, persons },
-      { period: { kind: 'range', from: '2026-01-01', to: '2026-01-31' }, costPeriod: { kind: 'month', year: 2026, month: 2 }, today: '2026-10-27' },
-    )
-    expect(s.separatePeriods).toBe(true)
-    expect(s.notices[0].code).toBe('separate-periods')
+  it('Freier Zeitraum: Fahrten, Kosten und Zahlungen desselben Zeitraums', () => {
+    const s = buildSettlement({ trips, expenses, persons }, { period: { kind: 'range', from: '2026-01-01', to: '2026-01-31' }, today: '2026-10-27' })
     expect(s.totalKm).toBe(100)
-    expect(s.totalCostCents).toBe(71915)
-    expect(share(s, 'a')).toBe(71915)
+    expect(s.totalCostCents).toBe(31915)
+    expect(share(s, 'a')).toBe(31915)
   })
   it('Zeitraum ohne Fahrten meldet einen verständlichen Fehler', () => {
     const s = buildSettlement({ trips, expenses, persons }, { period: { kind: 'month', year: 2026, month: 5 }, today: '2026-10-27' })

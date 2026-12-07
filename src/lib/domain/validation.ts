@@ -27,6 +27,7 @@ export function validateFuel(d: Partial<FuelDraft>): FieldErrors {
   if (d.amountCents == null || !Number.isInteger(d.amountCents) || d.amountCents <= 0) e.amountCents = 'Bitte den Betrag eingeben, z. B. 89,90.'
   if (d.liters != null && (!Number.isFinite(d.liters) || d.liters <= 0 || d.liters > 1000)) e.liters = 'Bitte eine Literzahl zwischen 0 und 1.000 angeben.'
   if (d.odometer != null && (!Number.isFinite(d.odometer) || d.odometer < 0 || d.odometer > 10_000_000)) e.odometer = 'Bitte einen gültigen Kilometerstand eingeben.'
+  if (d.place && d.place.length > 120) e.place = 'Der Ort ist zu lang (max. 120 Zeichen).'
   return e
 }
 

@@ -16,11 +16,12 @@ import { errorMessage, useFeedback } from '../../components/feedback-context'
  * Formular für eine Tankfüllung – oben auf der Seite zum schnellen Eintragen,
  * im Popup zum Bearbeiten. Speichert ins Tankbuch, nicht in die Ausgaben.
  */
-function FuelForm({ fill, lastOdo, onDone }: { fill?: FuelFill; lastOdo?: number; onDone?: () => void }) {
+function FuelForm({ fill, lastOdo, places, onDone }: { fill?: FuelFill; lastOdo?: number; places: string[]; onDone?: () => void }) {
   const data = useAppData()
   const me = useMyPerson()
   const { toast } = useFeedback()
   const [date, setDate] = useState(fill?.date ?? todayIso())
+  const [place, setPlace] = useState(fill?.place ?? '')
   const [amount, setAmount] = useState(centsToInput(fill?.amountCents))
   const [litersIn, setLitersIn] = useState(numberToInput(fill?.liters))
   const [odo, setOdo] = useState(numberToInput(fill?.odometer))
@@ -41,10 +42,11 @@ function FuelForm({ fill, lastOdo, onDone }: { fill?: FuelFill; lastOdo?: number
     setErrors(e)
     if (Object.keys(e).length) return
     try {
-      await saveFuel({ date, amountCents: cents as number, liters: l ?? undefined, odometer: o ?? undefined, fullTank: full, personId: personId || undefined, ...(fill?.note ? { note: fill.note } : {}) }, fill?.id)
+      await saveFuel({ date, amountCents: cents as number, liters: l ?? undefined, odometer: o ?? undefined, fullTank: full, personId: personId || undefined, place, ...(fill?.note ? { note: fill.note } : {}) }, fill?.id)
       toast(fill ? 'Tankfüllung aktualisiert.' : 'Tankfüllung gespeichert.')
       if (!fill) {
         setAmount('')
+        setPlace('')
         setLitersIn('')
         setOdo('')
         setFull(true)
@@ -60,6 +62,10 @@ function FuelForm({ fill, lastOdo, onDone }: { fill?: FuelFill; lastOdo?: number
     <form id={`fuel-${id}`} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(ev) => { ev.preventDefault(); void submit() }}>
       <Field label="Datum" htmlFor={`f-date-${id}`} error={errors.date}>
         <Input id={`f-date-${id}`} type="date" value={date} onChange={(ev) => setDate(ev.target.value)} required />
+      </Field>
+      <Field label="Ort / Tankstelle" htmlFor={`f-place-${id}`} error={errors.place} optional>
+        <Input id={`f-place-${id}`} list={`f-places-${id}`} value={place} onChange={(ev) => setPlace(ev.target.value)} placeholder="z. B. Aral Würzburg" maxLength={120} autoComplete="off" invalid={!!errors.place} />
+        <datalist id={`f-places-${id}`}>{places.map((p) => <option key={p} value={p} />)}</datalist>
       </Field>
       <Field label="Betrag" htmlFor={`f-amount-${id}`} error={errors.amountCents}>
         <Input id={`f-amount-${id}`} inputMode="decimal" value={amount} onChange={(ev) => setAmount(ev.target.value)} placeholder="0,00" suffix="€" invalid={!!errors.amountCents} />
@@ -95,6 +101,8 @@ export function FuelTab({ year }: { year: number | null }) {
   const [editing, setEditing] = useState<FuelFill | null>(null)
   const pName = new Map(data.persons.map((p) => [p.id, p.name]))
   const lastOdo = data.fuel.map((f) => f.odometer).filter((o): o is number => o != null).sort((a, b) => b - a)[0]
+  // Bisher genutzte Orte als Vorschläge, zuletzt genutzte zuerst
+  const places = [...new Set([...data.fuel].sort((a, b) => (a.date < b.date ? 1 : -1)).map((f) => f.place).filter((p): p is string => !!p))]
   const withConsumption = [...log.entries].reverse().filter((e) => e.per100km != null)
   const total = log.entries.reduce((a, e) => a + e.fill.amountCents, 0)
 
@@ -116,7 +124,7 @@ export function FuelTab({ year }: { year: number | null }) {
 
       <Card>
         <CardTitle sub="Mit Kilometerstand und „voll getankt“ berechnet die App den Verbrauch">Tankfüllung eintragen</CardTitle>
-        <FuelForm lastOdo={lastOdo} />
+        <FuelForm lastOdo={lastOdo} places={places} />
       </Card>
 
       {log.entries.length === 0 ? (
@@ -134,13 +142,13 @@ export function FuelTab({ year }: { year: number | null }) {
           {withConsumption.length >= 2 && (
             <Card>
               <CardTitle sub="Je Volltankung">Verbrauch im Verlauf</CardTitle>
-              <ColumnChart data={withConsumption.map((e) => ({ key: e.fill.id, label: formatDate(e.fill.date).slice(0, 6), value: e.per100km ?? 0 }))} format={formatPer100km} formatAxis={formatInt} label="Verbrauch je Volltankung" height={180} />
+              <ColumnChart data={withConsumption.map((e) => ({ key: e.fill.id, label: formatDate(e.fill.date).slice(0, 6), value: e.per100km ?? 0 }))} format={formatPer100km} formatAxis={(v) => (Number.isInteger(v) ? formatInt(v) : formatDecimal(v, 1))} label="Verbrauch je Volltankung" height={180} />
             </Card>
           )}
 
           <Card padded={false}>
             <div className="p-5 pb-2"><CardTitle sub="Neueste zuerst">Tankbuch</CardTitle></div>
-            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tankbuch-Tabelle">
+            <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Tankbuch-Tabelle">
               <table className="w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 text-left text-xs text-slate-500">
@@ -158,7 +166,7 @@ export function FuelTab({ year }: { year: number | null }) {
                     <tr key={f.id}>
                       <td className="px-5 py-2.5">
                         <div className="font-medium text-slate-900">{formatDate(f.date)}</div>
-                        <div className="text-xs text-slate-500">{f.personId ? pName.get(f.personId) ?? 'Unbekannt' : 'ohne Angabe'}{!f.fullTank && ' · Teilfüllung'}</div>
+                        <div className="text-xs text-slate-500">{f.place && <>{f.place} · </>}{f.personId ? pName.get(f.personId) ?? 'Unbekannt' : 'ohne Angabe'}{!f.fullTank && ' · Teilfüllung'}</div>
                       </td>
                       <td className="tabular px-3 py-2.5 text-right text-slate-700">
                         {f.odometer != null ? `${formatInt(f.odometer)} km` : '–'}
@@ -196,7 +204,7 @@ export function FuelTab({ year }: { year: number | null }) {
           </>
         )}
       >
-        {editing && <FuelForm key={editing.id} fill={editing} onDone={() => setEditing(null)} />}
+        {editing && <FuelForm key={editing.id} fill={editing} places={places} onDone={() => setEditing(null)} />}
       </Modal>
     </div>
   )

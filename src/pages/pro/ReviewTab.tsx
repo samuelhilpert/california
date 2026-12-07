@@ -38,7 +38,7 @@ export function ReviewTab({ year, today }: { year: number; today: string }) {
     ...(r.topPlace ? [['Lieblingsziel', `${r.topPlace.name} (${r.topPlace.count}×)`] as [string, string]] : []),
     ...(top && r.topPerson ? [['Am meisten unterwegs', `${top} (${formatKm(Math.round(r.topPerson.km))})`] as [string, string]] : []),
     ['Kosten', formatEuro(r.costCents)],
-    ['Kosten pro km', formatPricePerKm(r.pricePerKm)],
+    ['Gesamtkosten pro km', formatPricePerKm(r.pricePerKm)],
   ]
 
   const share = async () => {

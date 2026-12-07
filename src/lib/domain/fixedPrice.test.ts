@@ -169,9 +169,11 @@ describe('mit gespeicherten Daten: Ausgleich, Rechenweg, Backup, Excel', () => {
     const by = Object.fromEntries(s.balance.balances.map((b) => [b.personId, b.balanceCents]))
     // Konrad: 6.500 € bezahlt − (9.600 km × 0,65 + 200 km × 0,65 − 50 € Gutschrift = 6.320 €) = +180 €
     expect(by).toEqual({ [K]: 18000, [D]: -8000, [G]: -10000 })
+    // Der Gast zahlt seinen Festpreis an die beiden Empfänger, Dennis gibt seinen Teil an Konrad weiter
     expect(s.balance.transfers).toEqual([
-      { fromPersonId: G, toPersonId: K, amountCents: 10000 },
-      { fromPersonId: D, toPersonId: K, amountCents: 8000 },
+      { fromPersonId: G, toPersonId: K, amountCents: 5000 },
+      { fromPersonId: G, toPersonId: D, amountCents: 5000 },
+      { fromPersonId: D, toPersonId: K, amountCents: 13000 },
     ])
   })
 
@@ -214,7 +216,7 @@ describe('mit gespeicherten Daten: Ausgleich, Rechenweg, Backup, Excel', () => {
     const trips = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb1.Sheets['Fahrtenbuch'])
     expect(trips.find((r) => r.Festpreis)).toMatchObject({ Festpreis: 100, 'Festpreis an': 'Konrad, Dennis', Wer: 'Gast' })
 
-    const wb2 = XLSX.read(workbookToArray(buildSettlementWorkbook(settle(), data, { trips: 'Gesamt', costs: 'Gesamt' })), { type: 'array' })
+    const wb2 = XLSX.read(workbookToArray(buildSettlementWorkbook(settle(), data, 'Gesamt')), { type: 'array' })
     const shares = XLSX.utils.sheet_to_json<unknown[]>(wb2.Sheets['Personenanteile'], { header: 1 })
     expect(shares[0][6]).toMatch(/Festpreis-Fahrten/)
     expect(shares.find((r) => r[0] === 'Gast')!.slice(3)).toEqual([400, 0, 0, 100, 0, 100])

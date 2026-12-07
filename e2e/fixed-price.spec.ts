@@ -83,7 +83,7 @@ test('Festpreis: Gastfahrt mit Festpreis, Anrechnung an Empfänger, nur ohne Mit
 
   // --- Abrechnung: 0,65 €/km, Gast trägt genau 100 €
   await page.goto('/#/abrechnung')
-  await expect(page.getByText(/0,65\s€\/km/).first()).toBeVisible()
+  await expect(page.getByText(/0,650\s€\/km/).first()).toBeVisible()
   await expect(page.getByText(/Festpreis 100,00\s€ · Differenz 160,00\s€ tragen Konrad, Dennis/).first()).toBeVisible()
   const region = page.getByRole('region', { name: 'Salden je Person' })
   const balance = region.locator('table').first()
@@ -104,7 +104,7 @@ test('Festpreis: Gastfahrt mit Festpreis, Anrechnung an Empfänger, nur ohne Mit
   await row('Gast').click()
   await row('Dennis').click()
   // Dennis ist nur seine eigenen 3.000 km gefahren – die Gastfahrt erscheint als Differenz
-  await expect(way).toContainText(/3\.000 km × 0,65\s€\/km/)
+  await expect(way).toContainText(/3\.000 km × 0,650\s€\/km/)
   await expect(way).toContainText('−1.950,00')
   await expect(way).toContainText('Gastfahrt Gast · 01.05.2026')
   await expect(way).toContainText(/400 km nach km 260,00\s€ − Festpreis 100,00\s€ = 160,00\s€ Differenz, geteilt durch 2/)

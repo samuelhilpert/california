@@ -46,6 +46,28 @@ describe('Ausgleich: wer hat was bezahlt', () => {
     expect(t.length).toBeLessThanOrEqual(3)
     expect(t.reduce((s, x) => s + x.amountCents, 0)).toBe(3334)
   })
+  it('Gast zahlt bevorzugt an den Empfänger des Festpreises, auch wenn jemand anderes mehr bekommt', () => {
+    const persons: Person[] = ['k', 's', 'g'].map((id) => ({ id, name: id, active: true, createdAt: now }))
+    const trips = [T('t1', '2026-01-10', 800, ['k']), T('t2', '2026-01-15', 100, ['s']), { ...T('t3', '2026-01-20', 100, ['g']), fixedPriceCents: 5000, fixedPriceRecipientIds: ['s'] }]
+    const e = (id: string, cents: number, paidBy: string): Expense => ({ id, title: id, categoryId: 'leasing', amountCents: cents, date: '2026-01-05', allocation: 'perKm', paidBy, createdAt: now, updatedAt: now })
+    const s = buildSettlement({ trips, expenses: [e('leasing', 70000, 'k'), e('versicherung', 30000, 's')], persons }, { period: { kind: 'all' }, today: '2026-12-31' })
+    // 1 €/km: Konrad trägt 800 € (bezahlt 700 €) → −100 €; Samuel 100 € + 50 € Differenz (bezahlt 300 €) → +150 €; Gast 50 €
+    // Ohne Vorrang zahlte der Gast an Konrad … hier zahlt er an Samuel, für den er gefahren ist
+    expect(s.balance.transfers).toEqual([
+      { fromPersonId: 'g', toPersonId: 's', amountCents: 5000 },
+      { fromPersonId: 'k', toPersonId: 's', amountCents: 10000 },
+    ])
+  })
+  it('Gast zahlt an den Empfänger, auch wenn der selbst noch schuldet – der gibt es weiter', () => {
+    const persons: Person[] = ['k', 's', 'g'].map((id) => ({ id, name: id, active: true, createdAt: now }))
+    const trips = [T('t1', '2026-01-10', 900, ['k']), { ...T('t2', '2026-01-20', 100, ['g']), fixedPriceCents: 5000, fixedPriceRecipientIds: ['s'] }]
+    const expenses: Expense[] = [{ id: 'e', title: 'Leasing', categoryId: 'leasing', amountCents: 100000, date: '2026-01-05', allocation: 'perKm', paidBy: 'k', createdAt: now, updatedAt: now }]
+    const s = buildSettlement({ trips, expenses, persons }, { period: { kind: 'all' }, today: '2026-12-31' })
+    expect(s.balance.transfers).toEqual([
+      { fromPersonId: 'g', toPersonId: 's', amountCents: 5000 },
+      { fromPersonId: 's', toPersonId: 'k', amountCents: 10000 },
+    ])
+  })
   it('buildSettlement berücksichtigt nur Zahlungen im Zeitraum', () => {
     const persons: Person[] = ['a', 'b'].map((id) => ({ id, name: id, active: true, createdAt: now }))
     const expenses: Expense[] = [{ id: 'e', title: 'Diesel', categoryId: 'fuel', amountCents: 10000, date: '2026-02-01', allocation: 'perKm', paidBy: 'a', createdAt: now, updatedAt: now }]

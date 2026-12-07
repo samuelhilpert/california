@@ -8,6 +8,7 @@
  */
 import type { CostEntry, PaymentEntry } from './types'
 import type { Distribution } from './settlement'
+import { allocateCents } from './allocate'
 
 interface PersonBalance {
   personId: string
@@ -28,6 +29,13 @@ interface Transfer {
   amountCents: number
 }
 
+/** Gast zahlt höchstens `maxCents` (seinen Festpreis-Anteil) direkt an einen Empfänger. */
+interface GuestPayment {
+  fromPersonId: string
+  toPersonId: string
+  maxCents: number
+}
+
 export interface BalanceResult {
   balances: PersonBalance[]
   /** Vorschlag: möglichst wenige Überweisungen, die alle Salden ausgleichen. */
@@ -38,7 +46,7 @@ export interface BalanceResult {
   residualCents: number
 }
 
-export function computeBalances(dist: Pick<Distribution, 'persons'>, costs: CostEntry[], payments: PaymentEntry[]): BalanceResult {
+export function computeBalances(dist: Pick<Distribution, 'persons'> & Partial<Pick<Distribution, 'trips'>>, costs: CostEntry[], payments: PaymentEntry[]): BalanceResult {
   const map = new Map<string, PersonBalance>()
   const get = (id: string) => {
     let b = map.get(id)
@@ -66,29 +74,49 @@ export function computeBalances(dist: Pick<Distribution, 'persons'>, costs: Cost
   }
   const balances = [...map.values()].map((b) => ({ ...b, balanceCents: b.paidCents - b.shareCents + b.advanceSentCents - b.advanceReceivedCents + b.sentCents - b.receivedCents }))
   const residualCents = balances.reduce((s, b) => s + b.balanceCents, 0)
-  return { balances, transfers: suggestTransfers(balances), unpaidCostCents, residualCents }
+  // Gäste einer Festpreis-Fahrt zahlen den Festpreis direkt an die Empfänger – wie bei „Gast hat schon bezahlt“
+  const guestPayments = (dist.trips ?? []).flatMap((t) => {
+    const guests = t.shares.filter((x) => x.fixed === 'guest')
+    const recipients = t.shares.filter((x) => x.fixed === 'recipient').map((x) => x.personId)
+    return guests.flatMap((g) => allocateCents(g.cents, recipients.map(() => 1)).map((cents, i): GuestPayment => ({ fromPersonId: g.personId, toPersonId: recipients[i], maxCents: cents })))
+  })
+  return { balances, transfers: suggestTransfers(balances, guestPayments), unpaidCostCents, residualCents }
 }
 
 /**
  * Greedy-Verfahren: größter Schuldner zahlt an größten Gläubiger. Ergibt höchstens n−1 Überweisungen.
  * Nur der ausgleichbare Teil wird vorgeschlagen (min. aus Summe der Guthaben und Summe der Schulden).
+ *
+ * @param guestPayments Zuerst zahlen Gäste ihren offenen Festpreis direkt an die Empfänger – an die Person,
+ *   für die sie gefahren sind, und an niemanden sonst. Den Rest gleichen die übrigen unter sich aus. Das
+ *   kostet höchstens eine Überweisung je Gast-Empfänger-Paar mehr als das Minimum.
  */
-export function suggestTransfers(balances: Pick<PersonBalance, 'personId' | 'balanceCents'>[]): Transfer[] {
-  const debtors = balances.filter((b) => b.balanceCents < 0).map((b) => ({ id: b.personId, amt: -b.balanceCents }))
-  const creditors = balances.filter((b) => b.balanceCents > 0).map((b) => ({ id: b.personId, amt: b.balanceCents }))
-  const byAmt = (a: { id: string; amt: number }, b: { id: string; amt: number }) => b.amt - a.amt || a.id.localeCompare(b.id)
-  debtors.sort(byAmt)
-  creditors.sort(byAmt)
+export function suggestTransfers(balances: Pick<PersonBalance, 'personId' | 'balanceCents'>[], guestPayments: GuestPayment[] = []): Transfer[] {
+  const bal = new Map(balances.map((b) => [b.personId, b.balanceCents]))
   const out: Transfer[] = []
+  const pay = (from: string, to: string, amt: number) => {
+    if (amt <= 0) return
+    const same = out.find((t) => t.fromPersonId === from && t.toPersonId === to)
+    if (same) same.amountCents += amt
+    else out.push({ fromPersonId: from, toPersonId: to, amountCents: amt })
+    bal.set(from, (bal.get(from) ?? 0) + amt)
+    bal.set(to, (bal.get(to) ?? 0) - amt)
+  }
+  for (const g of guestPayments) {
+    if (g.fromPersonId !== g.toPersonId) pay(g.fromPersonId, g.toPersonId, Math.min(-(bal.get(g.fromPersonId) ?? 0), g.maxCents))
+  }
+  const byAmt = (a: { id: string; amt: number }, b: { id: string; amt: number }) => b.amt - a.amt || a.id.localeCompare(b.id)
+  const ds = [...bal].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amt: -v })).sort(byAmt)
+  const cs = [...bal].filter(([, v]) => v > 0).map(([id, v]) => ({ id, amt: v })).sort(byAmt)
   let i = 0
   let j = 0
-  while (i < debtors.length && j < creditors.length) {
-    const amt = Math.min(debtors[i].amt, creditors[j].amt)
-    if (amt > 0) out.push({ fromPersonId: debtors[i].id, toPersonId: creditors[j].id, amountCents: amt })
-    debtors[i].amt -= amt
-    creditors[j].amt -= amt
-    if (debtors[i].amt === 0) i++
-    if (creditors[j].amt === 0) j++
+  while (i < ds.length && j < cs.length) {
+    const amt = Math.min(ds[i].amt, cs[j].amt)
+    pay(ds[i].id, cs[j].id, amt)
+    ds[i].amt -= amt
+    cs[j].amt -= amt
+    if (ds[i].amt === 0) i++
+    if (cs[j].amt === 0) j++
   }
   return out
 }

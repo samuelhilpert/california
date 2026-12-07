@@ -3,7 +3,8 @@ import type { IsoDate } from './domain/types'
 const eurFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
 const kmFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
 const intFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 })
-const priceFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 4 })
+// Kilometerpreise immer mit drei Nachkommastellen – so sind alle €/km-Angaben direkt vergleichbar
+const priceFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const dateFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
 const litersFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
 const dateLongFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })

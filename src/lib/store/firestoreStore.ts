@@ -6,7 +6,6 @@ import { emptyData, TABLES, type AppData, type DataStore, type SyncStatus, type 
 
 /** Firestore erlaubt max. 500 Operationen je Batch. */
 const BATCH_LIMIT = 450
-/** Wie lange online auf die Server-Bestätigung gewartet wird, bevor die UI weitermacht. */
 
 /**
  * Gemeinsamer Datenstand in Firestore unter `books/<bookId>/<tabelle>/<id>`.
