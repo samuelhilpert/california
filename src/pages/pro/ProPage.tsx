@@ -127,7 +127,13 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
   const periodWord = year == null ? 'Jahr' : 'Monat'
 
   if (k.trips === 0 && c.totalCents === 0) {
-    return <Card><EmptyState icon={<BarChart3 className="h-6 w-6" />} title={year ? `Keine Daten für ${year}` : 'Noch keine Daten'}>Sobald Fahrten oder Kosten eingetragen sind, erscheinen hier die Auswertungen.</EmptyState></Card>
+    // Leasingvertrag lässt sich schon vor der ersten Fahrt eintragen
+    return (
+      <div className="space-y-10">
+        <LeasingCard today={today} />
+        <Card><EmptyState icon={<BarChart3 className="h-6 w-6" />} title={year ? `Keine Daten für ${year}` : 'Noch keine Daten'}>Sobald Fahrten oder Kosten eingetragen sind, erscheinen hier die Auswertungen.</EmptyState></Card>
+      </div>
+    )
   }
 
   return (
