@@ -31,7 +31,7 @@ export function SettingsPage() {
     if (!isValidEmail(e)) return setMemberError('Bitte eine gültige E-Mail-Adresse eingeben.')
     if (memberEmails.includes(e)) return setMemberError('Diese Adresse ist bereits Mitglied.')
     try {
-      await updateMembers(db, bookId, [...memberEmails, e])
+      await updateMembers(db, bookId, [...memberEmails, e], memberEmails, me)
       setNewMember('')
       toast(`${e} wurde freigeschaltet. Die Person kann sich jetzt mit dieser Adresse registrieren bzw. anmelden.`)
     } catch (err) {
@@ -51,7 +51,7 @@ export function SettingsPage() {
     })
     if (!ok) return
     try {
-      await updateMembers(db, bookId, memberEmails.filter((m) => m !== email))
+      await updateMembers(db, bookId, memberEmails.filter((m) => m !== email), memberEmails, me)
       // Fahrten und Abrechnungen behalten die Person; bei neuen Einträgen wird sie nicht mehr angeboten.
       const person = findMemberPerson(data.persons, email)
       if (person?.active && !self) await setPersonActive(person.id, false)

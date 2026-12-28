@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore'
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
@@ -61,6 +61,29 @@ describe('Firestore-Regeln', () => {
     await assertSucceeds(updateDoc(doc(db, BOOK), { memberEmails: ['anna@example.com', 'ben@example.com', 'clara@example.com'] }))
     await assertFails(updateDoc(doc(db, BOOK), { memberEmails: [] }))
     await assertFails(updateDoc(doc(user('fremd@example.com'), BOOK), { memberEmails: ['fremd@example.com'] }))
+  })
+  it('Änderungslog: nur unter eigenem Namen hinzufügen, nie ändern oder löschen', async () => {
+    const db = user('Anna@Example.com')
+    const ref = doc(db, BOOK, 'log', 'l1')
+    const entry = { id: 'l1', at: '2027-01-10T10:00:00.000Z', by: 'anna@example.com', changes: [], savedAt: serverTimestamp() }
+    await assertFails(setDoc(ref, { ...entry, by: 'ben@example.com' }))
+    await assertFails(setDoc(ref, { ...entry, savedAt: new Date('2020-01-01') }))
+    await assertSucceeds(setDoc(ref, entry))
+    await assertSucceeds(setDoc(ref, entry)) // doppelte Übertragung desselben Eintrags
+    await assertFails(updateDoc(ref, { at: '2020-01-01T00:00:00.000Z' }))
+    await assertFails(setDoc(ref, { ...entry, changes: ['x'] }))
+    await assertFails(deleteDoc(ref))
+    await assertFails(setDoc(doc(user('ben@example.com'), BOOK, 'log', 'l1'), entry))
+    await assertSucceeds(getDocs(collection(user('ben@example.com'), BOOK, 'log')))
+    await assertFails(getDocs(collection(user('fremd@example.com'), BOOK, 'log')))
+    await assertFails(setDoc(doc(user('fremd@example.com'), BOOK, 'log', 'l2'), { ...entry, by: 'fremd@example.com' }))
+  })
+  it('wer sich selbst entfernt, wird noch protokolliert', async () => {
+    const db = user('ben@example.com')
+    const batch = writeBatch(db)
+    batch.update(doc(db, BOOK), { memberEmails: ['anna@example.com'] })
+    batch.set(doc(db, BOOK, 'log', 'l3'), { id: 'l3', by: 'ben@example.com', savedAt: serverTimestamp() })
+    await assertSucceeds(batch.commit())
   })
   it('ein bestehendes Buch kann nicht übernommen werden; ein neues nur mit sich selbst als Mitglied', async () => {
     await assertFails(setDoc(doc(user('fremd@example.com'), BOOK), { memberEmails: ['fremd@example.com'] }))

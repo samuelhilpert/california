@@ -1,4 +1,5 @@
-import { collection, disableNetwork, doc, enableNetwork, onSnapshot, writeBatch, type Firestore } from 'firebase/firestore'
+import { collection, disableNetwork, doc, enableNetwork, onSnapshot, serverTimestamp, writeBatch, type Firestore } from 'firebase/firestore'
+import { logEntry } from './changeLog'
 import { stripUndefined } from './memoryStore'
 import { normalizeCategory } from './defaults'
 import type { Category } from '../domain/types'
@@ -33,7 +34,7 @@ export class FirestoreStore implements DataStore {
   private resolveReady!: () => void
   private rejectReady!: (e: unknown) => void
 
-  constructor(private db: Firestore, private bookId: string) {
+  constructor(private db: Firestore, private bookId: string, private userEmail: string) {
     this.status = { loaded: false, online: navigator.onLine, pendingWrites: false, fromCache: true, lastSyncedAt: this.readLastSync() }
     this.ready = new Promise((res, rej) => {
       this.resolveReady = res
@@ -148,8 +149,11 @@ export class FirestoreStore implements DataStore {
     const tables = [...new Set(ops.map((o) => o.table))]
     const savedLocally = Promise.all(tables.map((t) => new Promise<void>((res) => this.localWaiters.set(t, [...(this.localWaiters.get(t) ?? []), res]))))
     const commits: Promise<void>[] = []
+    const log = logEntry(ops, this.data, this.userEmail)
     for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
       const batch = writeBatch(this.db)
+      // Im selben Paket: Änderung und Log-Eintrag kommen nur gemeinsam an
+      if (i === 0) batch.set(doc(this.db, 'books', this.bookId, 'log', log.id), { ...log, savedAt: serverTimestamp() })
       for (const op of ops.slice(i, i + BATCH_LIMIT)) {
         if (op.type === 'put') batch.set(doc(this.db, 'books', this.bookId, op.table, op.value.id), stripUndefined(op.value as { id: string }))
         else batch.delete(doc(this.db, 'books', this.bookId, op.table, op.id))

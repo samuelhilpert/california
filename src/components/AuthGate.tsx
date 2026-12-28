@@ -11,7 +11,7 @@ import {
 } from 'firebase/auth'
 import { LogOut, MailCheck, RefreshCw, ShieldAlert, UserRound, WifiOff } from 'lucide-react'
 import { BOOK_ID, getFirebase, isConfigured } from '../lib/firebase'
-import { authErrorMessage, createBook, isValidEmail, subscribeBook, type BookState } from '../lib/book'
+import { authErrorMessage, createBook, isValidEmail, normalizeEmail, subscribeBook, type BookState } from '../lib/book'
 import { FirestoreStore } from '../lib/store/firestoreStore'
 import { setActiveStore } from '../lib/store/active'
 import { SessionContext, useAppData, useMyPerson, type Session } from '../lib/store/context'
@@ -72,7 +72,7 @@ function Gate({ children }: { children: ReactNode }) {
   const email = user?.email ?? ''
   useEffect(() => {
     if (!hasAccess || !uid) return
-    const s = new FirestoreStore(db, BOOK_ID)
+    const s = new FirestoreStore(db, BOOK_ID, normalizeEmail(email))
     setActiveStore(s, email)
     const off = s.onError((e) => toast(`Änderung konnte nicht gespeichert werden: ${authErrorMessage(e)}`, 'error'))
     // Externe Ressource (Echtzeit-Listener): Erzeugen und Aufräumen gehören in denselben Effekt.

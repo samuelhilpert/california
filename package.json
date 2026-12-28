@@ -14,6 +14,7 @@
     "dev:emulator": "vite --mode emulator",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-california",
     "seed": "node scripts/seed-emulator.mjs",
+    "log": "node scripts/show-log.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-rules \"vitest run --config vitest.rules.config.ts\"",
     "e2e": "firebase emulators:exec --only auth,firestore --project demo-california \"playwright test\"",
     "check": "npm run typecheck && npm run lint && npm test && npm run test:rules && npm run build"

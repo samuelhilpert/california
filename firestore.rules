@@ -40,6 +40,20 @@ service cloud.firestore {
       allow update: if isMember(bookId) && validMembers(request.resource.data);
       allow delete: if false;
 
+      // Änderungslog: nur unter eigenem Namen hinzufügen, nie ändern oder löschen. Ein identischer Eintrag darf
+      // erneut ankommen – Firestore überträgt bei Verbindungsabbrüchen manchmal doppelt.
+      match /log/{entryId} {
+        allow read: if isMember(bookId);
+        allow create: if isMember(bookId)
+          && request.resource.data.by == myEmail()
+          && request.resource.data.savedAt == request.time;
+        allow update: if isMember(bookId)
+          && resource.data.by == myEmail()
+          && request.resource.data.savedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['savedAt']);
+        allow delete: if false;
+      }
+
       match /{table}/{docId} {
         allow read, write: if isMember(bookId)
           && table in ['persons', 'trips', 'expenses', 'categories', 'payments', 'settlements', 'settings', 'fuel', 'plans'];

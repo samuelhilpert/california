@@ -79,6 +79,7 @@ Der Pro-Modus ändert nie die Abrechnung – alle sehen dieselben Zahlen. Orte w
 - **Version:** *Einstellungen → Über diese App* zeigt, welche Fassung läuft („Version 7972a95 vom …“ = veröffentlicht, sonst „Lokale Entwicklung“ bzw. „Lokaler Build“ samt nicht committeter Änderungen) und mit welchen Daten (Firebase-Projekt oder Emulator). Als veröffentlicht gilt nur der Build der CI mit `APP_RELEASE=true`.
 - **Fehler:** Stürzt eine Seite ab, erscheint statt einer weißen Seite ein Hinweis mit „Neu laden“ und „Fehlermeldung kopieren“ (inkl. Version). Fehlen nach einer Veröffentlichung Dateien der alten Fassung, lädt die App einmal selbst neu.
 - **Gleichzeitige Änderungen:** Änderungen anderer erscheinen in Echtzeit. Bearbeiten zwei Personen *denselben* Datensatz gleichzeitig, gilt die zuletzt gespeicherte Fassung.
+- **Änderungslog:** Jede Änderung legt unter `books/<id>/log` unsichtbar einen Eintrag ab: wer, wann, App-Version, Stand vorher und nachher. Mitglieder können Einträge lesen und hinzufügen, aber nicht ändern oder löschen. Große Vorgänge (Backup einspielen) werden nur gezählt. Das Log ist nicht Teil des Backups. Lesbare Ausgabe samt Auswirkung auf die Salden: `npm run log`.
 - **Backup:** *Einstellungen → Backup & Export → Backup herunterladen* erzeugt eine JSON-Datei mit allen Daten. Beim Einspielen wählst du **Zusammenführen** (ergänzt, löscht nichts, legt gleichnamige Personen zusammen) oder **Ersetzen** (Stand entspricht exakt der Sicherung). Die Übersicht erinnert nach 30 Tagen mit Änderungen an ein neues Backup. Backups der früheren lokalen Version (Schema 1) werden erkannt.
 
 ---
@@ -129,6 +130,7 @@ Beispiel: 600 € / 1.000 km = 0,60 €/km. Eine Fahrt mit 200 km und zwei Perso
 | `npm run dev` | Entwicklungsserver mit echtem Firebase-Projekt (`.env.local`) |
 | `npm run emulators` + `npm run dev:emulator` | Lokal **ohne** Firebase-Projekt gegen die Emulatoren (benötigt Java 11+) |
 | `npm run seed` | Beispieldaten in die laufenden Emulatoren einspielen (Dennis, Konrad, Samuel; Steuer und Versicherung 40/40/20) – ersetzt deren Inhalt |
+| `npm run log` | Änderungslog der laufenden Emulatoren ausgeben (nur lesend; echtes Projekt mit `LOG_PROJECT` und `LOG_TOKEN`) |
 | `npm test` | Unit-Tests: Berechnung, Ausgleich, Wiederholungen, Excel-Export, Backup, Zusammenführen |
 | `npm run test:rules` | Tests der Firestore-Sicherheitsregeln im Emulator |
 | `npm run e2e` | End-to-End-Tests im Emulator: Chromium, Firefox, WebKit (Safari) und iPhone, inkl. Barrierefreiheits-Prüfung (axe, WCAG 2.1 AA), Echtzeit, Offline und Zugriffsschutz |

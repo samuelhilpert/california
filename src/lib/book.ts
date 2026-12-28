@@ -1,4 +1,5 @@
-import { doc, onSnapshot, setDoc, updateDoc, writeBatch, type Firestore } from 'firebase/firestore'
+import { doc, onSnapshot, serverTimestamp, setDoc, writeBatch, type Firestore } from 'firebase/firestore'
+import { memberLogEntry } from './store/changeLog'
 import { DEFAULT_CATEGORIES } from './store/defaults'
 
 interface Book {
@@ -57,11 +58,15 @@ export async function createBook(db: Firestore, bookId: string, ownerEmail: stri
   await batch.commit()
 }
 
-export async function updateMembers(db: Firestore, bookId: string, emails: string[]): Promise<void> {
+export async function updateMembers(db: Firestore, bookId: string, emails: string[], before: string[], userEmail: string): Promise<void> {
   const list = [...new Set(emails.map(normalizeEmail))]
   if (list.length === 0) throw new Error('Mindestens ein Mitglied muss bestehen bleiben.')
   if (list.length > 20) throw new Error('Maximal 20 Mitglieder.')
-  await updateDoc(doc(db, 'books', bookId), { memberEmails: list })
+  const log = memberLogEntry(before, list, normalizeEmail(userEmail))
+  const batch = writeBatch(db)
+  batch.update(doc(db, 'books', bookId), { memberEmails: list })
+  batch.set(doc(db, 'books', bookId, 'log', log.id), { ...log, savedAt: serverTimestamp() })
+  await batch.commit()
 }
 
 /** Firebase-Fehlercodes in verständliche deutsche Meldungen übersetzen. */
