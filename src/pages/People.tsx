@@ -29,7 +29,7 @@ export function PeoplePage() {
 
   const usage = (id: string) => ({
     trips: data.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id) || t.takeovers?.some((x) => x.personId === id) || t.costSplitIds?.includes(id)).length,
-    expenses: data.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length,
+    expenses: data.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length + data.categories.filter((c) => c.defaultPercents && id in c.defaultPercents).length,
     payments: data.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length,
   })
   const active = data.persons.filter((p) => p.active)

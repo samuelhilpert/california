@@ -9,6 +9,7 @@ const dateFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-dig
 const litersFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
 const dateLongFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const monthFmt = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const shareFmt = new Intl.NumberFormat('de-DE', { style: 'percent', maximumFractionDigits: 2 })
 const pctFmt = new Intl.NumberFormat('de-DE', { style: 'percent', maximumFractionDigits: 1 })
 
 export const formatEuro = (cents: number) => eurFmt.format(cents / 100)
@@ -22,6 +23,8 @@ export const formatPerLiter = (eur: number) => `${formatDecimal(eur, 3)} €/l`
 export const formatInt = (n: number) => intFmt.format(n)
 export const formatPricePerKm = (eur: number | null) => (eur == null ? '–' : `${priceFmt.format(eur)}/km`)
 export const formatPercent = (x: number) => pctFmt.format(x)
+/** Prozentwert eines Verteilungsschlüssels: 40 → „40 %“, 33.33 → „33,33 %“. */
+export const formatShare = (percent: number) => shareFmt.format(percent / 100)
 
 const toDate = (d: IsoDate) => new Date(`${d}T00:00:00Z`)
 export const formatDate = (d?: IsoDate | null) => (d ? dateFmt.format(toDate(d)) : '–')

@@ -26,8 +26,8 @@ type BreakdownLine =
    * nach km (ownCents); cents = ownCents − shareCents (positiv: trägt weniger, als gefahren).
    */
   | { type: 'split'; tripId: string; date: IsoDate; to?: string; splitIds: string[]; tripCostCents: number; shareCents: number; ownCents: number; cents: number }
-  /** Anteil an direkt zugeordneten Kosten einer Ausgabe (negativ). */
-  | { type: 'direct'; expenseId: string; title: string; count: number; sharedBy: number; cents: number }
+  /** Anteil an direkt zugeordneten Kosten einer Ausgabe (negativ); percent: fester Prozentsatz, sonst zu gleichen Teilen. */
+  | { type: 'direct'; expenseId: string; title: string; count: number; sharedBy: number; percent?: number; costCents: number; cents: number }
   /** Vorauszahlungen eines Dauerauftrags bzw. einer Einzelzahlung: an jemanden (+) oder von jemandem (−). */
   | { type: 'advance'; paymentId: string; otherPersonId: string; sent: boolean; count: number; cents: number }
   /** Ausgleichszahlung: an jemanden (+) oder von jemandem (−). */
@@ -102,8 +102,10 @@ export function balanceBreakdown(s: Settlement, personId: string): BalanceBreakd
     if (d.personId !== personId) continue
     const c = costById.get(d.costId)
     if (!c) continue
-    const l = direct.get(c.expenseId) ?? { type: 'direct', expenseId: c.expenseId, title: c.title, count: 0, sharedBy: c.directPersonIds.length, cents: 0 }
+    const percent = c.directPercents?.[personId]
+    const l = direct.get(c.expenseId) ?? { type: 'direct', expenseId: c.expenseId, title: c.title, count: 0, sharedBy: c.directPersonIds.length, ...(percent != null ? { percent } : {}), costCents: 0, cents: 0 }
     l.count++
+    l.costCents += c.amountCents
     l.cents -= d.cents
     direct.set(c.expenseId, l)
   }

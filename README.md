@@ -114,6 +114,8 @@ Beispiel: 600 € / 1.000 km = 0,60 €/km. Eine Fahrt mit 200 km und zwei Perso
 
 **Ausgleich:** Saldo = bezahlte Kosten − Kostenanteil + geleistete − erhaltene Zahlungen. Zahlungen sind entweder **Vorauszahlungen** (Abschläge, z. B. monatlich per Dauerauftrag an die Person, die die Leasingrate zahlt) oder **Ausgleichszahlungen**; beide zählen gleich und werden nur getrennt ausgewiesen. Daueraufträge werden wie wiederkehrende Kosten je Fälligkeit abgeleitet. Vorgeschlagen werden möglichst wenige Überweisungen (höchstens n−1). Gäste zahlen ihren Festpreis dabei direkt an die Empfänger, für die sie gefahren sind; den Rest gleichen die Mitglieder unter sich aus. Mit „Als bezahlt erfassen“ wird eine Überweisung als Zahlung gespeichert. Kosten ohne Zahler (gemeinsames Konto) werden separat ausgewiesen. Je Person lässt sich der Rechenweg zum Saldo aufklappen.
 
+**Direkte Kosten:** Kosten, die nicht über den Kilometerpreis laufen sollen (z. B. Versicherung, Steuer, Zulassung), werden direkt auf Personen verteilt – gleichmäßig oder nach Prozent (z. B. 40/40/20). Unter *Kosten → Kategorien* (Prozentzeichen) lässt sich je Kategorie eine Standardverteilung festlegen; neue Ausgaben sind damit vorbelegt und bleiben änderbar. Der Schlüssel wird mit jeder Ausgabe gespeichert: Spätere Änderungen am Standard wirken nur auf neue Ausgaben. Gerundet wird fortlaufend je Ausgabe, damit der Schlüssel auch bei auf Monate verteilten Beträgen centgenau aufgeht.
+
 **Kilometerstand-Prüfung:** Lücken zwischen aufeinanderfolgenden Fahrten (Ende 1.020 → nächster Beginn 1.400) werden gemeldet. Diese Kilometer zahlt sonst niemand, und der km-Preis steigt für alle. Lücken lassen sich per Klick als Fahrt nachtragen. Überschneidungen deuten auf Doppel- oder Tippfehler hin. Fahrten, bei denen nur die Kilometer erfasst sind, füllen eine Lücke dazwischen. Für die Anzeige schreibt die App ihren Kilometerstand von der Nachbarfahrt fort (gespeichert wird nichts); eine neue Fahrt beginnt mit dem letzten Stand.
 
 **Abgeschlossene Abrechnungen** speichern das Ergebnis samt Namen fest. Ändern sich später Daten im Zeitraum, zeigt die App die Abweichung an.
@@ -126,6 +128,7 @@ Beispiel: 600 € / 1.000 km = 0,60 €/km. Eine Fahrt mit 200 km und zwei Perso
 | --- | --- |
 | `npm run dev` | Entwicklungsserver mit echtem Firebase-Projekt (`.env.local`) |
 | `npm run emulators` + `npm run dev:emulator` | Lokal **ohne** Firebase-Projekt gegen die Emulatoren (benötigt Java 11+) |
+| `npm run seed` | Beispieldaten in die laufenden Emulatoren einspielen (Dennis, Konrad, Samuel; Steuer und Versicherung 40/40/20) – ersetzt deren Inhalt |
 | `npm test` | Unit-Tests: Berechnung, Ausgleich, Wiederholungen, Excel-Export, Backup, Zusammenführen |
 | `npm run test:rules` | Tests der Firestore-Sicherheitsregeln im Emulator |
 | `npm run e2e` | End-to-End-Tests im Emulator: Chromium, Firefox, WebKit (Safari) und iPhone, inkl. Barrierefreiheits-Prüfung (axe, WCAG 2.1 AA), Echtzeit, Offline und Zugriffsschutz |

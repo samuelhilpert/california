@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { DEFAULT_CATEGORIES } from '../store/defaults'
 import { putOp, TABLES, type AppData, type DataStore, type TableName, type WriteOp } from '../store/types'
 import { isIsoDate } from '../domain/dates'
+import { percentSum } from '../domain/directShares'
+import type { PercentShares } from '../domain/types'
 
 export const BACKUP_APP_ID = 'vw-california-fahrtenbuch'
 export const BACKUP_SCHEMA_VERSION = 2
@@ -31,7 +33,8 @@ const tripSchema = z.object({
   updatedAt: stamp,
   updatedBy: z.string().optional(),
 })
-const categorySchema = z.object({ id: z.string().min(1), name: z.string().min(1), builtin: z.boolean(), color: z.string(), updatedAt: stamp.optional() })
+const percentsSchema = z.record(z.string(), z.number().finite().positive())
+const categorySchema = z.object({ id: z.string().min(1), name: z.string().min(1), builtin: z.boolean(), color: z.string(), defaultPercents: percentsSchema.optional(), updatedAt: stamp.optional() })
 const recurrenceSchema = z.object({ frequency: z.enum(['monthly', 'yearly']), count: z.number().int().positive().optional(), until: isoDate.optional() })
 const expenseSchema = z.object({
   id: z.string().min(1),
@@ -41,6 +44,7 @@ const expenseSchema = z.object({
   date: isoDate,
   allocation: z.enum(['perKm', 'direct']),
   directPersonIds: z.array(z.string()).optional(),
+  directPercents: percentsSchema.optional(),
   recurrence: recurrenceSchema.optional(),
   spreadMonths: z.number().int().min(1).max(120).optional(),
   paidBy: z.string().optional(),
@@ -185,9 +189,12 @@ function checkReferences(d: AppData) {
   for (const t of d.trips) {
     if ([...t.personIds, ...(t.fixedPriceRecipientIds ?? []), ...(t.takeovers ?? []).flatMap((x) => [x.personId, x.fromPersonId]), ...(t.costSplitIds ?? [])].some((id) => !personIds.has(id))) throw new BackupError(`Fahrt vom ${t.startDate} verweist auf eine unbekannte Person.`)
   }
+  for (const c of d.categories) {
+    if (Object.keys(c.defaultPercents ?? {}).some((id) => !personIds.has(id))) throw new BackupError(`Kategorie „${c.name}“ verweist auf eine unbekannte Person.`)
+  }
   for (const e of d.expenses) {
     if (!categoryIds.has(e.categoryId)) throw new BackupError(`Ausgabe „${e.title}“ verweist auf eine unbekannte Kategorie.`)
-    if (e.directPersonIds?.some((id) => !personIds.has(id)) || (e.paidBy && !personIds.has(e.paidBy))) throw new BackupError(`Ausgabe „${e.title}“ verweist auf eine unbekannte Person.`)
+    if ([...(e.directPersonIds ?? []), ...Object.keys(e.directPercents ?? {})].some((id) => !personIds.has(id)) || (e.paidBy && !personIds.has(e.paidBy))) throw new BackupError(`Ausgabe „${e.title}“ verweist auf eine unbekannte Person.`)
   }
   for (const p of d.payments) {
     if (!personIds.has(p.fromPersonId) || !personIds.has(p.toPersonId)) throw new BackupError(`Zahlung vom ${p.date} verweist auf eine unbekannte Person.`)
@@ -256,8 +263,15 @@ export function planMerge(current: AppData, backup: BackupFile): RestorePlan {
     if (!currentIds.has(p.id) && sameName) personIdMap.set(p.id, sameName)
   }
   const mapP = (id: string) => personIdMap.get(id) ?? id
+  // Werden zwei Personen zusammengelegt, addieren sich ihre Prozente
+  const mapPercents = (percents: PercentShares) => {
+    const out: PercentShares = {}
+    for (const [id, p] of Object.entries(percents)) out[mapP(id)] = percentSum([out[mapP(id)] ?? 0, p])
+    return out
+  }
   const data: AppData = {
     ...backup.data,
+    categories: backup.data.categories.map((c) => (c.defaultPercents ? { ...c, defaultPercents: mapPercents(c.defaultPercents) } : c)),
     persons: backup.data.persons.filter((p) => !personIdMap.has(p.id)),
     trips: backup.data.trips.map((t) => ({
       ...t,
@@ -271,6 +285,7 @@ export function planMerge(current: AppData, backup: BackupFile): RestorePlan {
     expenses: backup.data.expenses.map((e) => ({
       ...e,
       ...(e.directPersonIds ? { directPersonIds: [...new Set(e.directPersonIds.map(mapP))] } : {}),
+      ...(e.directPercents ? { directPercents: mapPercents(e.directPercents) } : {}),
       ...(e.paidBy ? { paidBy: mapP(e.paidBy) } : {}),
     })),
     payments: backup.data.payments.map((p) => ({ ...p, fromPersonId: mapP(p.fromPersonId), toPersonId: mapP(p.toPersonId) })),

@@ -6,6 +6,7 @@ import type { Payment, PaymentEntry, PaymentKind, Person } from '../lib/domain/t
 import { deletePayment, restoreRecord, savePayment } from '../lib/store/repo'
 import { todayIso } from '../lib/domain/dates'
 import { describeRecurrence } from '../lib/domain/recurrence'
+import { directShareBasis } from '../lib/domain/directShares'
 import { balanceBreakdown, type BalanceBreakdown } from '../lib/domain/breakdown'
 import { formatDate, formatEuro, formatKm, formatPricePerKm } from '../lib/format'
 import { Button, Card, CardTitle, Notice } from './ui'
@@ -248,7 +249,7 @@ function BreakdownTable({ breakdown, name }: { breakdown: BalanceBreakdown; name
       case 'takeover':
         return [l.paid ? `Übernommen für ${name(l.otherPersonId)}` : `Übernommen von ${name(l.otherPersonId)}`, takeoverDetail(l)]
       case 'direct':
-        return [`Direktkosten: ${l.title}`, [`geteilt durch ${l.sharedBy}`, times(l.count)].filter(Boolean).join(' · ')]
+        return [`Direktkosten: ${l.title}`, [directShareBasis(l), times(l.count)].filter(Boolean).join(' · ')]
       case 'advance':
         return [l.sent ? `an ${name(l.otherPersonId)}` : `von ${name(l.otherPersonId)}`, l.count > 1 ? `${l.count} Abschläge` : undefined]
       case 'settlement':

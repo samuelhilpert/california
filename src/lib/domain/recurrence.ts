@@ -24,6 +24,7 @@ export function expandExpense(expense: Expense, horizon: IsoDate): CostEntry[] {
     amountCents: expense.amountCents,
     allocation: expense.allocation,
     directPersonIds: expense.allocation === 'direct' ? [...(expense.directPersonIds ?? [])] : [],
+    ...(expense.allocation === 'direct' && expense.directPercents ? { directPercents: expense.directPercents } : {}),
     ...(expense.paidBy ? { paidBy: expense.paidBy } : {}),
   }
   if (!expense.recurrence) return spread([{ ...base, id: expense.id, date: expense.date }], expense.spreadMonths)

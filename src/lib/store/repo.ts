@@ -3,11 +3,12 @@
  * und schreibt per `commit()`. Standardmäßig wird der aktive (angemeldete) Speicher verwendet; Tests
  * übergeben einen eigenen.
  */
-import type { Category, Expense, FuelFill, Payment, Person, Plan, SettlementSnapshot, Trip } from '../domain/types'
+import type { Category, Expense, FuelFill, Payment, PercentShares, Person, Plan, SettlementSnapshot, Trip } from '../domain/types'
 import { hasErrors, validateExpense, validateFuel, validatePayment, validatePlan, validateTrip, type ExpenseDraft, type FuelDraft, type PaymentDraft, type PlanDraft, type TripDraft } from '../domain/validation'
 import { activeStore, activeUserEmail } from './active'
 import { putOp, type DataStore, type TableName, type WriteOp } from './types'
 import { allocateCents } from '../domain/allocate'
+import { percentError } from '../domain/directShares'
 import { formatDate } from '../format'
 
 export class ValidationError extends Error {
@@ -125,7 +126,7 @@ function personUsage(id: string, store: DataStore = activeStore()): { trips: num
   return {
     // auch als Empfänger eines Festpreises oder Übernehmende – sonst entstünden Verweise auf gelöschte Personen
     trips: d.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id) || t.takeovers?.some((x) => x.personId === id) || t.costSplitIds?.includes(id)).length,
-    expenses: d.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length,
+    expenses: d.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length + d.categories.filter((c) => c.defaultPercents && id in c.defaultPercents).length,
     payments: d.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length + d.fuel.filter((f) => f.personId === id).length + d.plans.filter((p) => p.personIds.includes(id)).length,
   }
 }
@@ -211,7 +212,10 @@ export async function restoreTrip(removed: { trip: Trip; payments: Payment[] }, 
 // ---------- Kosten ----------
 export async function saveExpense(draft: ExpenseDraft, id?: string, store: DataStore = activeStore()): Promise<Expense> {
   const d = clean(draft)
-  if (d.allocation !== 'direct') delete d.directPersonIds
+  if (d.allocation !== 'direct') {
+    delete d.directPersonIds
+    delete d.directPercents
+  }
   if (d.recurrence) d.recurrence = clean(d.recurrence)
   if (!d.spreadMonths || d.spreadMonths <= 1) delete d.spreadMonths
   const errors = validateExpense(d)
@@ -296,6 +300,15 @@ export async function renameCategory(id: string, name: string, store: DataStore 
   const c = all.find((x) => x.id === id)
   if (!c) throw new Error('Die Kategorie existiert nicht mehr.')
   await store.commit([{ type: 'put', table: 'categories', value: { ...c, name: n, updatedAt: nowStamp() } }])
+}
+
+/** Standardverteilung für neue Ausgaben der Kategorie festlegen; null entfernt sie. Bestehende Ausgaben bleiben. */
+export async function setCategoryPercents(id: string, percents: PercentShares | null, store: DataStore = activeStore()): Promise<void> {
+  const c = store.getData().categories.find((x) => x.id === id)
+  if (!c) throw new Error('Die Kategorie existiert nicht mehr.')
+  const error = percents && percentError(Object.keys(percents), percents)
+  if (error) throw new ValidationError({ percents: error })
+  await store.commit([{ type: 'put', table: 'categories', value: { ...c, defaultPercents: percents ?? undefined, updatedAt: nowStamp() } }])
 }
 
 export async function deleteCategory(id: string, store: DataStore = activeStore()): Promise<void> {

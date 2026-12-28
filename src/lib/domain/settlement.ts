@@ -12,10 +12,12 @@
  *     Aufteilung: Die Fahrtkosten tragen statt der Fahrenden die gewählten Personen zu gleichen Teilen.
  *     Kostenübernahme: Der Anteil einer mitfahrenden Person (ganz oder für x km) wird einer anderen
  *     Person angerechnet. Kilometer und Fahrtenzahl bleiben bei den Fahrenden.
- *  6. Direkt zugeordnete Kosten zu gleichen Teilen auf die ausdrücklich gewählten Personen verteilen.
+ *  6. Direkt zugeordnete Kosten auf die ausdrücklich gewählten Personen verteilen – zu gleichen Teilen
+ *     oder nach Prozent (z. B. 40/40/20).
  *  7. Anteile je Person summieren.
  */
 import { allocateCents } from './allocate'
+import { percentWeights } from './directShares'
 import { inRange, resolvePeriod, type DateRange, type PeriodSpec } from './period'
 import { expandExpenses, expandPayments } from './recurrence'
 import { maxDate } from './dates'
@@ -285,6 +287,16 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
   // --- Direkt zugeordnete Kosten ---
   const directShares: DirectShare[] = []
   const unassignedDirectCostIds: string[] = []
+  // Nach Prozent: fortlaufend je Ausgabe gerundet. Würde jede Rate einzeln gerundet, bekäme bei 40/40/20
+  // immer dieselbe Person den Restcent – so stimmt der Schlüssel auch über viele Monate auf den Cent.
+  const running = new Map<string, { total: number; given: number[] }>()
+  const percentParts = (c: CostEntry, weights: number[]) => {
+    const before = running.get(c.expenseId) ?? { total: 0, given: weights.map(() => 0) }
+    const total = before.total + c.amountCents
+    const given = allocateCents(total, weights)
+    running.set(c.expenseId, { total, given })
+    return given.map((g, i) => g - before.given[i])
+  }
   directCosts.forEach((c, idx) => {
     const ids = [...new Set(c.directPersonIds)]
     if (ids.length === 0) {
@@ -292,7 +304,8 @@ export function computeDistribution(trips: TripLike[], costs: CostEntry[]): Dist
       unassignedDirectCostIds.push(c.id)
       return
     }
-    const parts = allocateCents(c.amountCents, ids.map(() => 1), idx)
+    const weights = percentWeights(ids, c.directPercents)
+    const parts = weights ? percentParts(c, weights) : allocateCents(c.amountCents, ids.map(() => 1), idx)
     ids.forEach((pid, i) => {
       directShares.push({ costId: c.id, personId: pid, cents: parts[i] })
       person(pid).directCents += parts[i]

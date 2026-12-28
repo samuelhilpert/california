@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, CalendarRange, Info } from 'lucide-react'
 import { useAppData } from '../lib/store/context'
 import { buildSettlement, personRows, tripPayers } from '../lib/domain/settlement'
+import { directShareBasis } from '../lib/domain/directShares'
 import { periodLabel, type PeriodSpec } from '../lib/domain/period'
 import { todayIso } from '../lib/domain/dates'
 import { buildSettlementWorkbook, downloadWorkbook, invalidLabel } from '../lib/io/excelExport'
@@ -259,7 +260,7 @@ export function SettlementPage() {
                                     return (
                                       <tr key={d.costId} className="bg-amber-50/50">
                                         <td className="whitespace-nowrap px-3 py-2">{formatDate(c?.date)}</td>
-                                        <td className="px-3 py-2 text-slate-600" colSpan={3}>Direktkosten: {c?.title} (geteilt durch {c?.directPersonIds.length})</td>
+                                        <td className="px-3 py-2 text-slate-600" colSpan={3}>Direktkosten: {c?.title} ({c && directShareBasis({ percent: c.directPercents?.[d.personId], sharedBy: c.directPersonIds.length, costCents: c.amountCents })})</td>
                                         <td className="px-3 py-2 text-right">–</td>
                                         <td className="tabular px-3 py-2 text-right font-medium">{formatEuro(d.cents)}</td>
                                       </tr>
@@ -423,7 +424,7 @@ export function SettlementPage() {
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
           <div className="space-y-1">
             <p><strong className="font-medium text-slate-800">So wird gerechnet:</strong> Kilometerpreis = kilometerbezogene Kosten ÷ Gesamtkilometer. Jede Fahrt kostet ihre Kilometer × Kilometerpreis; diese Kosten werden zu gleichen Teilen auf die Beteiligten verteilt. Jede Fahrt zählt nur einmal, egal wie viele Personen dabei waren.</p>
-            <p>Direkt zugeordnete Kosten fließen nicht in den Kilometerpreis ein, sondern werden zu gleichen Teilen auf die gewählten Personen verteilt. Alle Beträge werden centgenau gerundet, sodass die Summe der Anteile exakt den verteilten Kosten entspricht.</p>
+            <p>Direkt zugeordnete Kosten fließen nicht in den Kilometerpreis ein, sondern werden zu gleichen Teilen oder nach festen Prozentsätzen auf die gewählten Personen verteilt. Alle Beträge werden centgenau gerundet, sodass die Summe der Anteile exakt den verteilten Kosten entspricht.</p>
           </div>
         </div>
       </Card>

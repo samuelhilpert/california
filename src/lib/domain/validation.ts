@@ -1,3 +1,4 @@
+import { percentError } from './directShares'
 import { isIsoDate } from './dates'
 import { formatKm } from '../format'
 import type { Expense, FuelFill, Payment, Plan, Recurrence, Trip } from './types'
@@ -120,6 +121,10 @@ export function validateExpense(d: Partial<ExpenseDraft>): FieldErrors {
   if (d.spreadMonths != null && (!Number.isInteger(d.spreadMonths) || d.spreadMonths < 1 || d.spreadMonths > 120)) e.spreadMonths = 'Bitte eine Monatsanzahl zwischen 1 und 120 angeben.'
   if (d.allocation === 'direct' && (!d.directPersonIds || d.directPersonIds.length === 0)) {
     e.directPersonIds = 'Bitte mindestens eine Person wählen, auf die diese Kosten verteilt werden.'
+  }
+  else if (d.allocation === 'direct' && d.directPercents) {
+    const error = percentError(d.directPersonIds!, d.directPercents)
+    if (error) e.directPercents = error
   }
   checkRecurrence(d.recurrence, d.date, e)
   return e

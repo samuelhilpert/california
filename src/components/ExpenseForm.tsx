@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
 import { Plus, Route, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { Allocation, Category, Expense, Frequency, Person } from '../lib/domain/types'
+import type { Allocation, Category, Expense, Frequency, PercentShares, Person } from '../lib/domain/types'
 import { parseEuroInput } from '../lib/domain/money'
 import { validateExpense, hasErrors, type ExpenseDraft, type FieldErrors } from '../lib/domain/validation'
 import { addCategory, saveExpense, ValidationError } from '../lib/store/repo'
@@ -10,6 +10,8 @@ import { expandExpense } from '../lib/domain/recurrence'
 import { centsToInput, formatDate, formatEuro } from '../lib/format'
 import { Button, Disclosure, Field, Input, Modal, Select, Textarea } from './ui'
 import { PersonMultiSelect } from './PersonMultiSelect'
+import { PercentSplit } from './PercentSplit'
+import { parsePercents, percentsToInputs, type PercentInputs } from '../lib/percentInputs'
 import { errorMessage, useFeedback } from './feedback-context'
 import { useMyPerson } from '../lib/store/context'
 
@@ -40,8 +42,15 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
   const [endMode, setEndMode] = useState<EndMode>(expense?.recurrence?.count ? 'count' : expense?.recurrence?.until ? 'until' : 'open')
   const [count, setCount] = useState(String(expense?.recurrence?.count ?? 12))
   const [until, setUntil] = useState(expense?.recurrence?.until ?? '')
-  const [allocation, setAllocation] = useState<Allocation>(expense?.allocation ?? 'perKm')
-  const [directIds, setDirectIds] = useState<string[]>(expense?.directPersonIds ?? [])
+  // Neue Ausgabe: Hat die Kategorie eine Standardverteilung (z. B. Steuer 40/40/20), ist sie schon gewählt
+  const categoryPercents = (id: string) => categories.find((c) => c.id === id)?.defaultPercents
+  const initialPercents = expense ? expense.directPercents : categoryPercents(categoryId)
+  const [allocation, setAllocation] = useState<Allocation>(expense?.allocation ?? (initialPercents ? 'direct' : 'perKm'))
+  const [byPercent, setByPercent] = useState(initialPercents != null)
+  const [directIds, setDirectIds] = useState<string[]>(expense?.directPersonIds ?? Object.keys(initialPercents ?? {}))
+  const [percentInputs, setPercentInputs] = useState<PercentInputs>(percentsToInputs(initialPercents))
+  // Selbst gewählte (oder gespeicherte) Verteilung: Ein Wechsel der Kategorie überschreibt sie nicht mehr
+  const [ownSplit, setOwnSplit] = useState(expense != null)
   const [note, setNote] = useState(expense?.note ?? '')
   // Neue Ausgabe: Wer sie einträgt, hat sie meist auch bezahlt.
   const [paidBy, setPaidBy] = useState(expense ? (expense.paidBy ?? '') : (me?.id ?? ''))
@@ -50,7 +59,42 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [newCat, setNewCat] = useState<string | null>(null)
   // Selten gebrauchte Optionen sind eingeklappt – außer sie sind bei dieser Ausgabe schon gesetzt.
-  const [moreOpen, setMoreOpen] = useState(!!(expense?.recurrence || (expense?.spreadMonths ?? 0) > 1 || expense?.allocation === 'direct' || expense?.note))
+  const [moreOpen, setMoreOpen] = useState(!!(expense?.recurrence || (expense?.spreadMonths ?? 0) > 1 || allocation === 'direct' || expense?.note))
+
+  const applyPercents = (percents: PercentShares) => {
+    setByPercent(true)
+    setDirectIds(Object.keys(percents))
+    setPercentInputs(percentsToInputs(percents))
+  }
+  const chooseCategory = (id: string) => {
+    const before = categoryPercents(categoryId)
+    const next = categoryPercents(id)
+    setCategoryId(id)
+    if (ownSplit) return
+    if (next) {
+      setAllocation('direct')
+      applyPercents(next)
+      setMoreOpen(true)
+    } else if (before) {
+      // Die Vorbelegung gehörte zur vorigen Kategorie
+      setAllocation('perKm')
+      setByPercent(false)
+      setDirectIds([])
+      setPercentInputs({})
+    }
+  }
+  const chooseAllocation = (next: Allocation) => {
+    setAllocation(next)
+    const percents = categoryPercents(categoryId)
+    if (next === 'perKm') setOwnSplit(true)
+    else if (percents && directIds.length === 0) applyPercents(percents)
+  }
+  const chooseByPercent = (on: boolean) => {
+    setOwnSplit(true)
+    setByPercent(on)
+    const percents = categoryPercents(categoryId)
+    if (on && percents && Object.keys(percentInputs).length === 0) applyPercents(percents)
+  }
 
   const amountCents = parseEuroInput(amount)
 
@@ -61,6 +105,7 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
     date,
     allocation,
     directPersonIds: allocation === 'direct' ? directIds : undefined,
+    directPercents: allocation === 'direct' && byPercent ? parsePercents(directIds, percentInputs) : undefined,
     recurrence:
       repeat === 'once'
         ? undefined
@@ -89,7 +134,7 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
     if (amount.trim() && amountCents == null) parseErr.amountCents = 'Bitte einen gültigen Betrag eingeben, z. B. 319,15.'
     if (repeat !== 'once' && endMode === 'until' && !until) parseErr.recurrenceUntil = 'Bitte ein Enddatum wählen.'
     const all = { ...validateExpense(draft), ...parseErr }
-    if (all.recurrenceCount || all.recurrenceUntil || all.spreadMonths || all.directPersonIds) setMoreOpen(true)
+    if (all.recurrenceCount || all.recurrenceUntil || all.spreadMonths || all.directPersonIds || all.directPercents) setMoreOpen(true)
     setErrors(all)
     if (hasErrors(all)) return
     try {
@@ -105,7 +150,7 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
   const createCategory = async () => {
     try {
       const c = await addCategory(newCat ?? '')
-      setCategoryId(c.id)
+      chooseCategory(c.id)
       setNewCat(null)
       toast(`Kategorie „${c.name}“ angelegt.`)
     } catch (e) {
@@ -134,7 +179,7 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
           <Field label="Kategorie" htmlFor="e-cat" error={errors.categoryId}>
             {newCat == null ? (
               <div className="flex gap-2">
-                <Select id="e-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} invalid={!!errors.categoryId}>
+                <Select id="e-cat" value={categoryId} onChange={(e) => chooseCategory(e.target.value)} invalid={!!errors.categoryId}>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </Select>
                 <Button size="icon" className="h-10 w-10 shrink-0" onClick={() => setNewCat('')} aria-label="Neue Kategorie" title="Neue Kategorie">
@@ -224,13 +269,13 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
               )}
             </div>
 
-            <Field label="Verteilung" error={errors.directPersonIds}>
+            <Field label="Verteilung">
               <div className="grid gap-2 sm:grid-cols-2">
                 {([
                   ['perKm', Route, 'Über den Kilometerpreis', 'Fließt in den Kilometerpreis ein und wird nach gefahrenen Kilometern verteilt (Standard).'],
-                  ['direct', Users, 'Direkt auf Personen', 'Wird nicht über Kilometer verteilt, sondern zu gleichen Teilen auf die gewählten Personen.'],
+                  ['direct', Users, 'Direkt auf Personen', 'Wird nicht über Kilometer verteilt, sondern gleichmäßig oder nach Prozent auf die gewählten Personen.'],
                 ] as const).map(([val, Icon, label, desc]) => (
-                  <button type="button" key={val} onClick={() => setAllocation(val)} aria-pressed={allocation === val}
+                  <button type="button" key={val} onClick={() => chooseAllocation(val)} aria-pressed={allocation === val}
                     className={clsx('flex gap-3 rounded-xl border p-3 text-left transition-colors', allocation === val ? 'border-brand-600 bg-brand-50/60 ring-1 ring-brand-600' : 'border-slate-200 hover:bg-slate-50')}>
                     <Icon className={clsx('mt-0.5 h-4 w-4 shrink-0', allocation === val ? 'text-brand-700' : 'text-slate-500')} />
                     <span>
@@ -242,8 +287,21 @@ function ExpenseForm({ onClose, expense, categories, persons }: Props) {
               </div>
             </Field>
             {allocation === 'direct' && (
-              <Field label="Verteilen auf" error={errors.directPersonIds}>
-                <PersonMultiSelect persons={persons} value={directIds} onChange={setDirectIds} invalid={!!errors.directPersonIds} />
+              <Field label="Verteilen auf" error={errors.directPersonIds ?? errors.directPercents}>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Aufteilung auf Personen">
+                  {([[false, 'Gleichmäßig'], [true, 'Nach Prozent']] as const).map(([on, label]) => (
+                    <button key={label} type="button" role="radio" aria-checked={byPercent === on} onClick={() => chooseByPercent(on)}
+                      className={clsx('rounded-lg px-3 py-2 text-sm font-medium', byPercent === on ? 'bg-surface text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900')}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {byPercent ? (
+                  <PercentSplit persons={persons} personIds={directIds} inputs={percentInputs} amountCents={amountCents} invalid={!!(errors.directPersonIds || errors.directPercents)}
+                    onChange={(ids, inputs) => { setOwnSplit(true); setDirectIds(ids); setPercentInputs(inputs) }} />
+                ) : (
+                  <PersonMultiSelect persons={persons} value={directIds} onChange={(ids) => { setOwnSplit(true); setDirectIds(ids) }} invalid={!!errors.directPersonIds} />
+                )}
               </Field>
             )}
 

@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx'
 import type { Category, Expense, FuelFill, IsoDate, Person, Trip } from '../domain/types'
 import { personRows, type Settlement } from '../domain/settlement'
 import { describeRecurrence } from '../domain/recurrence'
+import { describeDirect } from '../domain/directShares'
 import { takeoverSummary } from '../tripCostText'
 import { fullRoute } from '../tripRoute'
 
@@ -79,7 +80,7 @@ function expensesSheet(expenses: Expense[], categories: Category[], persons: Per
         e.spreadMonths ?? null,
         e.paidBy ? pm.get(e.paidBy)?.name ?? 'Unbekannt' : null,
         e.allocation === 'perKm' ? 'über Kilometerpreis' : 'direkt',
-        e.allocation === 'direct' ? names(e.directPersonIds ?? [], pm) : null,
+        e.allocation === 'direct' ? describeDirect(e.directPersonIds ?? [], e.directPercents, (id) => names([id], pm)) : null,
         e.note ?? null,
       ]),
   ]
@@ -221,7 +222,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
     ...s.costs.map((c) => [
       date(c.date), c.title, cm.get(c.categoryId) ?? c.categoryId, c.period ?? null,
       em.get(c.expenseId) ? describeRecurrence(em.get(c.expenseId)!) : null,
-      c.allocation === 'perKm' ? 'über Kilometerpreis' : `direkt: ${names(c.directPersonIds, pm)}`, eur(c.amountCents),
+      c.allocation === 'perKm' ? 'über Kilometerpreis' : `direkt: ${describeDirect(c.directPersonIds, c.directPercents, (id) => names([id], pm))}`, eur(c.amountCents),
       c.paidBy ? pm.get(c.paidBy)?.name ?? 'Unbekannt' : null,
     ]),
     ['Summe', null, null, null, null, null, eur(s.totalCostCents)],
@@ -245,7 +246,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
     ['4. Fahrtkosten = km der Fahrt × Kilometerpreis', 'centgenau gerundet (Restbetragsverfahren)'],
     ['5. Anteil je Person = Fahrtkosten / Anzahl Beteiligte', 'centgenau gerundet (Restbetragsverfahren)'],
     ['6. Direkt zugeordnete Kosten', eur(s.directCostCents)],
-    ['   werden zu gleichen Teilen auf die gewählten Personen verteilt und fließen nicht in den Kilometerpreis ein.'],
+    ['   werden zu gleichen Teilen oder nach Prozent auf die gewählten Personen verteilt und fließen nicht in den Kilometerpreis ein.'],
     ['7. Summe aller Personenanteile', eur(s.distributedCents)],
     ['   Nicht verteilt', eur(s.undistributedCents)],
     [],

@@ -1,14 +1,17 @@
 import { clsx } from 'clsx'
 import { useMemo, useState } from 'react'
-import { CalendarRange, Pencil, Plus, Receipt, Repeat, Tags, Trash2, Users, Wallet } from 'lucide-react'
+import { CalendarRange, Pencil, Percent, Plus, Receipt, Repeat, Tags, Trash2, Users, Wallet } from 'lucide-react'
 import { useAppData } from '../lib/store/context'
-import { addCategory, deleteCategory, deleteExpense, renameCategory, restoreRecord } from '../lib/store/repo'
+import { addCategory, deleteCategory, deleteExpense, renameCategory, restoreRecord, setCategoryPercents } from '../lib/store/repo'
 import { expandExpenses, describeRecurrence } from '../lib/domain/recurrence'
+import { describeDirect, percentError } from '../lib/domain/directShares'
 import { todayIso, maxDate } from '../lib/domain/dates'
-import type { Category, Expense } from '../lib/domain/types'
+import type { Category, Expense, Person } from '../lib/domain/types'
 import { formatDate, formatEuro } from '../lib/format'
 import { Badge, Bar, Button, Card, CardTitle, EmptyState, Input, Modal, PageHeader, SearchInput, Select, Stat } from '../components/ui'
 import { ExpenseFormModal } from '../components/ExpenseForm'
+import { PercentSplit } from '../components/PercentSplit'
+import { parsePercents, percentsToInputs, type PercentInputs } from '../lib/percentInputs'
 import { Loading } from '../components/Loading'
 import { collectYears } from '../lib/years'
 import { errorMessage, useFeedback } from '../components/feedback-context'
@@ -167,7 +170,7 @@ export function ExpensesPage() {
                         {e.recurrence && <Badge tone="blue"><Repeat className="h-3 w-3" />{describeRecurrence(e)}</Badge>}
                         {!e.recurrence && e.spreadMonths && e.spreadMonths > 1 && <Badge tone="blue"><CalendarRange className="h-3 w-3" />auf {e.spreadMonths} Monate verteilt</Badge>}
                         {e.paidBy && <Badge tone="green"><Wallet className="h-3 w-3" />bezahlt von {pName.get(e.paidBy) ?? '?'}</Badge>}
-                        {e.allocation === 'direct' && <Badge tone="amber"><Users className="h-3 w-3" />direkt: {(e.directPersonIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}</Badge>}
+                        {e.allocation === 'direct' && <Badge tone="amber"><Users className="h-3 w-3" />direkt: {describeDirect(e.directPersonIds ?? [], e.directPercents, (id) => pName.get(id) ?? '?')}</Badge>}
                       </div>
                       <div className="mt-1 text-xs text-slate-500">
                         {e.recurrence ? `ab ${formatDate(e.date)}` : formatDate(e.date)}
@@ -228,15 +231,52 @@ export function ExpensesPage() {
       </Card>
 
       <ExpenseFormModal open={formOpen} onClose={() => setFormOpen(false)} expense={editing} categories={data.categories} persons={data.persons} />
-      <CategoriesModal open={catsOpen} onClose={() => setCatsOpen(false)} categories={data.categories} expenses={data.expenses} />
+      <CategoriesModal open={catsOpen} onClose={() => setCatsOpen(false)} categories={data.categories} expenses={data.expenses} persons={data.persons} />
     </>
   )
 }
 
-function CategoriesModal({ open, onClose, categories, expenses }: { open: boolean; onClose: () => void; categories: Category[]; expenses: Expense[] }) {
+/** Standardverteilung einer Kategorie bearbeiten – gilt nur für neue Ausgaben. */
+function CategoryPercentsForm({ category, persons, onDone }: { category: Category; persons: Person[]; onDone: () => void }) {
+  const { toast } = useFeedback()
+  const [ids, setIds] = useState(Object.keys(category.defaultPercents ?? {}))
+  const [inputs, setInputs] = useState<PercentInputs>(percentsToInputs(category.defaultPercents))
+  const [error, setError] = useState<string>()
+
+  const save = async (remove: boolean) => {
+    const percents = remove ? null : parsePercents(ids, inputs)
+    const invalid = percents ? percentError(ids, percents) : undefined
+    setError(invalid)
+    if (invalid) return
+    try {
+      await setCategoryPercents(category.id, percents)
+      toast(remove ? 'Standardverteilung entfernt.' : 'Standardverteilung gespeichert.')
+      onDone()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
+
+  return (
+    <form className="order-last mt-2 grid w-full gap-3 border-t border-slate-100 pt-3" aria-label={`Standardverteilung ${category.name}`} onSubmit={(e) => { e.preventDefault(); void save(false) }}>
+      <p className="text-xs text-slate-500">Neue Ausgaben dieser Kategorie werden so vorbelegt statt über den Kilometerpreis. Bestehende Ausgaben bleiben unverändert.</p>
+      <PercentSplit persons={persons} personIds={ids} inputs={inputs} onChange={(nextIds, next) => { setIds(nextIds); setInputs(next) }} invalid={!!error} label="Personen der Standardverteilung" />
+      {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {category.defaultPercents && <Button size="sm" variant="danger-ghost" className="mr-auto" onClick={() => void save(true)}>Entfernen</Button>}
+        <Button size="sm" onClick={onDone}>Abbrechen</Button>
+        <Button size="sm" type="submit" variant="primary">Speichern</Button>
+      </div>
+    </form>
+  )
+}
+
+function CategoriesModal({ open, onClose, categories, expenses, persons }: { open: boolean; onClose: () => void; categories: Category[]; expenses: Expense[]; persons: Person[] }) {
   const { toast, confirm } = useFeedback()
   const [name, setName] = useState('')
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null)
+  const [percentsOf, setPercentsOf] = useState<string | null>(null)
+  const pName = new Map(persons.map((p) => [p.id, p.name]))
 
   const add = async () => {
     try {
@@ -268,7 +308,7 @@ function CategoriesModal({ open, onClose, categories, expenses }: { open: boolea
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Kategorien" description="Standardkategorien können umbenannt, eigene zusätzlich gelöscht werden.">
+    <Modal open={open} onClose={onClose} title="Kategorien" description="Standardkategorien können umbenannt, eigene zusätzlich gelöscht werden. Über das Prozentzeichen legst du fest, wie neue Ausgaben verteilt werden, z. B. 40/40/20.">
       <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); void add() }}>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Neue Kategorie, z. B. Maut" />
         <Button type="submit" variant="primary" icon={<Plus className="h-4 w-4" />} disabled={!name.trim()}>Hinzufügen</Button>
@@ -277,7 +317,7 @@ function CategoriesModal({ open, onClose, categories, expenses }: { open: boolea
         {categories.map((c) => {
           const used = expenses.filter((e) => e.categoryId === c.id).length
           return (
-            <li key={c.id} className="flex items-center gap-3 px-3 py-2">
+            <li key={c.id} className="flex flex-wrap items-center gap-x-3 px-3 py-2">
               <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
               {edit?.id === c.id ? (
                 <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); void save() }}>
@@ -287,12 +327,15 @@ function CategoriesModal({ open, onClose, categories, expenses }: { open: boolea
                 </form>
               ) : (
                 <>
-                  <span className="flex-1 text-sm text-slate-800">{c.name}</span>
+                  <span className="min-w-0 flex-1 text-sm text-slate-800">{c.name}</span>
+                  {c.defaultPercents && <span className="order-last w-full pb-1 pl-6 text-xs text-slate-500">{describeDirect(Object.keys(c.defaultPercents), c.defaultPercents, (id) => pName.get(id) ?? '?')}</span>}
                   <span className="text-xs text-slate-500">{used} Ausgabe(n)</span>
+                  <Button variant="ghost" size="icon" onClick={() => setPercentsOf(percentsOf === c.id ? null : c.id)} aria-expanded={percentsOf === c.id} aria-label={`${c.name}: Standardverteilung`} title="Standardverteilung"><Percent className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="icon" onClick={() => setEdit({ id: c.id, name: c.name })} aria-label={`${c.name} umbenennen`}><Pencil className="h-4 w-4" /></Button>
                   {!c.builtin && <Button variant="danger-ghost" size="icon" onClick={() => void remove(c)} disabled={used > 0} title={used > 0 ? 'Wird noch verwendet' : 'Löschen'} aria-label={`${c.name} löschen`}><Trash2 className="h-4 w-4" /></Button>}
                 </>
               )}
+              {percentsOf === c.id && <CategoryPercentsForm category={c} persons={persons} onDone={() => setPercentsOf(null)} />}
             </li>
           )
         })}

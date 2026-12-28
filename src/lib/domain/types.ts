@@ -65,18 +65,26 @@ export interface TripTakeover {
   km?: number
 }
 
+/** Verteilungsschlüssel: Personen-ID → Prozent (z. B. 40). Zusammen 100. */
+export type PercentShares = Record<string, number>
+
 export interface Category {
   id: string
   name: string
   builtin: boolean
   color: string
+  /**
+   * Standardverteilung: Neue Ausgaben dieser Kategorie werden so vorbelegt (direkt auf Personen, nach
+   * Prozent). Wirkt nur beim Anlegen – bestehende Ausgaben behalten ihren eigenen Schlüssel.
+   */
+  defaultPercents?: PercentShares
   updatedAt?: string
 }
 
 /**
  * perKm  = fließt in den Kilometerpreis ein und wird über die Fahrten verteilt.
- * direct = wird NICHT über den Kilometerpreis verteilt, sondern zu gleichen Teilen
- *          auf ausdrücklich gewählte Personen (z. B. Stellplatzgebühr nur für zwei Personen).
+ * direct = wird NICHT über den Kilometerpreis verteilt, sondern auf ausdrücklich gewählte Personen –
+ *          zu gleichen Teilen (z. B. Stellplatzgebühr für zwei) oder nach Prozent (z. B. Steuer 40/40/20).
  */
 export type Allocation = 'perKm' | 'direct'
 
@@ -101,6 +109,8 @@ export interface Expense {
   allocation: Allocation
   /** Nur bei allocation = 'direct'. */
   directPersonIds?: string[]
+  /** Nur bei allocation = 'direct': Prozent je Person aus directPersonIds. Leer = zu gleichen Teilen. */
+  directPercents?: PercentShares
   recurrence?: Recurrence
   /**
    * Verteilt jede Fälligkeit gleichmäßig auf so viele Monate (z. B. Jahresversicherung auf 12 Monate).
@@ -210,6 +220,8 @@ export interface CostEntry {
   amountCents: number
   allocation: Allocation
   directPersonIds: string[]
+  /** Prozent je Person; leer = zu gleichen Teilen. */
+  directPercents?: PercentShares
   paidBy?: string
   /** Bei auf Monate verteilten Kosten: Teil x von n. */
   spread?: { index: number; of: number }
