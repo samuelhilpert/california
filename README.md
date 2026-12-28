@@ -106,7 +106,7 @@ Beispiel: 600 € / 1.000 km = 0,60 €/km. Eine Fahrt mit 200 km und zwei Perso
 
 **Auf Monate verteilen:** Eine Fälligkeit (z. B. Jahresversicherung) lässt sich centgenau auf *n* Monate verteilen. Das ist wichtig für Monatsabrechnungen.
 
-**Festpreis (nur Gäste):** Fährt kein registriertes Mitglied mit, kann die Fahrt einen Festpreis haben. Die Gäste tragen genau diesen Betrag. Kilometer und Fahrtkosten werden stattdessen den gewählten Empfängern angerechnet, die im Gegenzug den Festpreis gutgeschrieben bekommen – beides zu gleichen Teilen. Angezeigt wird die Differenz zwischen Fahrtkosten und Festpreis. Hat der Gast schon bezahlt, legt die App eine mit der Fahrt verknüpfte Ausgleichszahlung an.
+**Festpreis (nur Gäste):** Fährt kein registriertes Mitglied mit, kann die Fahrt einen Festpreis haben. Die Gäste tragen genau diesen Betrag. Kilometer und Fahrtkosten werden stattdessen den gewählten Empfängern angerechnet, die im Gegenzug den Festpreis gutgeschrieben bekommen – beides zu gleichen Teilen. Angezeigt wird die Differenz zwischen Fahrtkosten und Festpreis. Hat der Gast schon bezahlt, legt die App eine mit der Fahrt verknüpfte Ausgleichszahlung an. Von Hand geänderte Zahlungen bleiben beim Speichern der Fahrt erhalten, solange Festpreis, Gäste und Empfänger der Zahlung gleich bleiben.
 
 **Kosten aufteilen:** Die Fahrtkosten tragen statt der Fahrenden die gewählten Personen zu gleichen Teilen (z. B. Werkstattfahrt für alle). Fahrt und Kilometer bleiben bei den Fahrenden.
 

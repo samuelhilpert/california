@@ -163,33 +163,44 @@ export async function saveTrip(draft: TripDraft, id?: string, store: DataStore =
   if (hasErrors(errors)) throw new ValidationError(errors)
   const now = nowStamp()
   let trip: Trip
+  const old = id ? store.getData().trips.find((t) => t.id === id) : undefined
   if (id) {
-    const old = store.getData().trips.find((t) => t.id === id)
     if (!old) throw new Error('Die Fahrt existiert nicht mehr – sie wurde vermutlich von einer anderen Person gelöscht.')
     trip = { ...d, id, ...(old.importKey ? { importKey: old.importKey } : {}), createdAt: old.createdAt, updatedAt: now, ...by() }
   } else {
     trip = { ...d, id: newId(), createdAt: now, updatedAt: now, ...by() }
   }
-  await store.commit([{ type: 'put', table: 'trips', value: trip }, ...guestPaymentOps(trip, guestPaidTo, now, store)])
+  await store.commit([{ type: 'put', table: 'trips', value: trip }, ...guestPaymentOps(trip, old, guestPaidTo, now, store)])
   return trip
 }
 
 /**
  * Vom Gast direkt bezahlter Festpreis: je Gast eine Ausgleichszahlung an `paidTo`, verknüpft mit der Fahrt
  * (feste ID je Gast). Ohne Festpreis oder bei `null` werden verknüpfte Zahlungen entfernt.
+ * Neu berechnet wird nur, wenn sich Festpreis, Gäste oder Empfänger der Zahlung ändern – sonst bleiben von Hand
+ * geänderte Zahlungen erhalten. Zahlungen am Startdatum der Fahrt wandern mit, wenn sich dieses ändert.
  */
-function guestPaymentOps(trip: Trip, paidTo: string | null | undefined, now: string, store: DataStore): WriteOp[] {
+function guestPaymentOps(trip: Trip, old: Trip | undefined, paidTo: string | null | undefined, now: string, store: DataStore): WriteOp[] {
   if (paidTo === undefined && trip.fixedPriceCents != null) return []
   const linked = store.getData().payments.filter((p) => p.tripId === trip.id)
+  const noteFor = (t: Trip) => `Festpreis Fahrt ${formatDate(t.startDate)}`
+  const sameGuests = old?.personIds.length === trip.personIds.length && old.personIds.every((g) => trip.personIds.includes(g))
+  if (old && linked.length > 0 && sameGuests && old.fixedPriceCents === trip.fixedPriceCents && linked[0].toPersonId === paidTo) {
+    if (old.startDate === trip.startDate) return []
+    return linked
+      .filter((p) => p.date === old.startDate)
+      .map((p): Payment => ({ ...p, date: trip.startDate, note: p.note === noteFor(old) ? noteFor(trip) : p.note, updatedAt: now, ...by() }))
+      .map((p) => putOp('payments', p))
+  }
   const wanted: Payment[] = []
   if (paidTo && trip.fixedPriceCents != null) {
     const parts = allocateCents(trip.fixedPriceCents, trip.personIds.map(() => 1))
     trip.personIds.forEach((guest, i) => {
       const id = `fixed-${trip.id}-${guest}`
-      const old = linked.find((p) => p.id === id)
+      const before = linked.find((p) => p.id === id)
       wanted.push({
         id, kind: 'settlement', tripId: trip.id, date: trip.startDate, fromPersonId: guest, toPersonId: paidTo, amountCents: parts[i],
-        note: `Festpreis Fahrt ${formatDate(trip.startDate)}`, createdAt: old?.createdAt ?? now, updatedAt: now, ...by(),
+        note: noteFor(trip), createdAt: before?.createdAt ?? now, updatedAt: now, ...by(),
       })
     })
   }

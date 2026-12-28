@@ -26,6 +26,41 @@ describe('Repository', () => {
     await deleteTrip(t.id, db)
     expect(db.getData().payments).toHaveLength(0)
   })
+  it('erneutes Speichern der Fahrt behält eine von Hand geänderte Festpreis-Zahlung', async () => {
+    const db = new MemoryStore()
+    const guest = await addPerson('Gast', db)
+    const a = await addPerson('Anna', db)
+    const b = await addPerson('Ben', db)
+    const trip = { startDate: '2026-01-01', endDate: '2026-01-01', km: 10, personIds: [guest.id], fixedPriceCents: 10000, fixedPriceRecipientIds: [a.id] }
+    const { id } = await saveTrip(trip, undefined, db, a.id)
+    const payment = () => db.getData().payments.map((p) => [p.date, p.amountCents, p.toPersonId, p.tripId])
+    const edit = () => savePayment({ kind: 'settlement', date: '2026-01-20', fromPersonId: guest.id, toPersonId: a.id, amountCents: 6000 }, db.getData().payments[0].id, db)
+
+    await edit()
+    await saveTrip({ ...trip, note: 'nur Notiz' }, id, db, a.id)
+    expect(payment()).toEqual([['2026-01-20', 6000, a.id, id]])
+    await saveTrip({ ...trip, startDate: '2026-01-02', endDate: '2026-01-02' }, id, db, a.id)
+    expect(payment()).toEqual([['2026-01-20', 6000, a.id, id]])
+
+    // Anderer Festpreis oder Empfänger: neu berechnen
+    await saveTrip({ ...trip, fixedPriceCents: 12000 }, id, db, a.id)
+    expect(payment()).toEqual([['2026-01-01', 12000, a.id, id]])
+    await edit()
+    await saveTrip({ ...trip, fixedPriceCents: 12000 }, id, db, b.id)
+    expect(payment()).toEqual([['2026-01-01', 12000, b.id, id]])
+    // Doch nicht bezahlt: Zahlung entfällt
+    await saveTrip({ ...trip, fixedPriceCents: 12000 }, id, db, null)
+    expect(payment()).toEqual([])
+  })
+  it('unveränderte Festpreis-Zahlung folgt dem Startdatum der Fahrt', async () => {
+    const db = new MemoryStore()
+    const guest = await addPerson('Gast', db)
+    const a = await addPerson('Anna', db)
+    const trip = { startDate: '2026-01-01', endDate: '2026-01-05', km: 10, personIds: [guest.id], fixedPriceCents: 10000, fixedPriceRecipientIds: [a.id] }
+    const { id } = await saveTrip(trip, undefined, db, a.id)
+    await saveTrip({ ...trip, startDate: '2026-01-03' }, id, db, a.id)
+    expect(db.getData().payments).toMatchObject([{ date: '2026-01-03', amountCents: 10000, note: 'Festpreis Fahrt 03.01.2026', tripId: id }])
+  })
   it('Kosten ohne Fahrten: keine Überweisung, aber auch nicht ausgeglichen', async () => {
     const db = new MemoryStore()
     const a = await addPerson('Anna', db)

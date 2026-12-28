@@ -134,6 +134,27 @@ test('Festpreis: Gastfahrt mit Festpreis, Anrechnung an Empfänger, nur ohne Mit
   await expect(owes.filter({ hasText: 'Gast' })).toHaveCount(0)
   await expect(owes.filter({ hasText: 'Dennis' })).toContainText('2.030,00')
 
+  // --- Zahlung von Hand ändern, danach die Fahrt erneut speichern → die Änderung bleibt
+  await page.goto('/#/abrechnung')
+  const payment = page.locator('li').filter({ hasText: 'Festpreis Fahrt 01.05.2026' })
+  await payment.getByRole('button', { name: 'Zahlung bearbeiten' }).click()
+  dlg = page.getByRole('dialog', { name: 'Zahlung bearbeiten' })
+  await dlg.getByLabel('Betrag').fill('60,00')
+  await dlg.getByLabel('Datum').fill('2026-05-10')
+  await dlg.getByRole('button', { name: 'Speichern' }).click()
+  await expect(dlg).toHaveCount(0)
+  await page.goto('/#/fahrten')
+  await page.getByRole('button', { name: 'Fahrt bearbeiten' }).first().click()
+  dlg = page.getByRole('dialog', { name: 'Fahrt bearbeiten' })
+  await expect(dlg.getByRole('checkbox', { name: /schon bezahlt/ })).toBeChecked()
+  await dlg.getByRole('button', { name: 'Änderungen speichern' }).click()
+  await expect(dlg).toHaveCount(0)
+  await page.goto('/#/abrechnung')
+  await expect(payment).toHaveCount(1)
+  await expect(payment).toContainText('10.05.2026')
+  await expect(payment).toContainText('60,00')
+  await expect(row('Gast')).toContainText('40,00') // 100 Festpreis − 60 bezahlt
+
   // --- Nachträglich ein Mitglied dazunehmen → Festpreis wird abgelehnt
   await page.goto('/#/fahrten')
   await page.getByRole('button', { name: 'Fahrt bearbeiten' }).first().click()
