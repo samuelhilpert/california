@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { BarChart3, CalendarDays, UserRound, CalendarRange, Fuel, Trophy, Gauge, Map as MapIcon, Moon, PartyPopper, Route as RouteIcon, Sparkles, Wallet } from 'lucide-react'
 import { useAppData, useProMode } from '../../lib/store/context'
-import { todayIso } from '../../lib/domain/dates'
+import { addMonths, todayIso } from '../../lib/domain/dates'
 import { availableYears, costStats, dueCosts, fuelLog, kmStats, personName, tripNights, usageStats, validTrips } from '../../lib/domain/stats'
 import { goalSuffix } from '../../lib/tripRoute'
 import { formatDate, formatDecimal, formatEuro, formatInt, formatKm, formatPercent, formatPricePerKm } from '../../lib/format'
@@ -41,7 +41,7 @@ export function ProPage({ tab }: { tab: ProTab }) {
   const today = todayIso()
   const costs = useMemo(() => dueCosts(data.expenses, today), [data.expenses, today])
   const years = useMemo(() => availableYears(data.trips, costs, today), [data.trips, costs, today])
-  const [yearSel, setYearSel] = useState<string>(String(years[0]))
+  const [yearSel, setYearSel] = useState<string>(today.slice(0, 4))
   const year = yearSel === 'all' ? null : Number(yearSel)
 
   if (!pro) {
@@ -108,7 +108,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
   const prev = useMemo(() => {
     if (year == null) return null
     const py = year - 1
-    const cutoff = year === Number(today.slice(0, 4)) ? `${py}${today.slice(4)}` : `${py}-12-31`
+    const cutoff = year === Number(today.slice(0, 4)) ? addMonths(today, -12) : `${py}-12-31`
     const inPrev = (d: string) => d.startsWith(String(py)) && d <= cutoff
     const trips = validTrips(data.trips).filter((t) => inPrev(t.startDate))
     const kmPrev = trips.reduce((a, t) => a + t.km, 0)
@@ -180,7 +180,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardTitle sub="Laut „Bezahlt von“">Wer hat bezahlt?</CardTitle>
-            {c.paidBy.length === 0 ? <p className="text-sm text-slate-500">Bei keiner Ausgabe ist „Bezahlt von“ eingetragen.</p> : (
+            {c.paidBy.length === 0 ? <p className="text-sm text-slate-500">{c.unknownPayerCents > 0 ? 'Bei keiner Ausgabe ist „Bezahlt von“ eingetragen.' : 'Noch keine Kosten fällig.'}</p> : (
               <BarList rows={c.paidBy.map((p) => ({ key: p.personId, label: name(p.personId), value: p.cents, color: pc(p.personId) }))} format={formatEuro} />
             )}
             {c.unknownPayerCents > 0 && <p className="mt-3 text-xs text-slate-500">{formatEuro(c.unknownPayerCents)} ohne Angabe bzw. gemeinsames Konto.</p>}
@@ -212,7 +212,7 @@ function StatsTab({ year, years, today }: { year: number | null; years: number[]
 
       <Section title="Verbrauch" icon={<Fuel className="h-5 w-5 text-brand-700" />}>
         {f.entries.length === 0 ? (
-          <Notice level="info" title="Noch keine Tankfüllungen">Tankfüllungen trägst du im <Link to="/pro/tanken" className="font-medium underline">Tankbuch</Link> ein – mit Kilometerstand berechnet die App den Verbrauch.</Notice>
+          <Notice level="info" title={year ? `Keine Tankfüllungen in ${year}` : 'Noch keine Tankfüllungen'}>Tankfüllungen trägst du im <Link to="/pro/tanken" className="font-medium underline">Tankbuch</Link> ein – mit Kilometerstand berechnet die App den Verbrauch.</Notice>
         ) : (
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Ø Verbrauch" value={f.avgPer100km != null ? `${formatDecimal(f.avgPer100km, 1)} l` : '–'} sub="je 100 km" />

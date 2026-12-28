@@ -7,6 +7,7 @@ import { deletePayment, restoreRecord, savePayment } from '../lib/store/repo'
 import { todayIso } from '../lib/domain/dates'
 import { describeRecurrence } from '../lib/domain/recurrence'
 import { directShareBasis } from '../lib/domain/directShares'
+import { isSettled } from '../lib/domain/balance'
 import { balanceBreakdown, type BalanceBreakdown } from '../lib/domain/breakdown'
 import { formatDate, formatEuro, formatKm, formatPricePerKm } from '../lib/format'
 import { Button, Card, CardTitle, Notice } from './ui'
@@ -46,17 +47,17 @@ export function BalancePanel({ s, persons, payments, periodLabel }: { s: Settlem
   const edit = (p: Payment) => { setPayInit(p); setPayOpen(true) }
 
   const book = async (from: string, to: string, cents: number) => {
+    const today = todayIso()
+    const inPeriod = (!s.tripRange.from || today >= s.tripRange.from) && (!s.tripRange.to || today <= s.tripRange.to)
+    // Liegt heute außerhalb des Abrechnungszeitraums, wird die Zahlung auf dessen Ende datiert, damit sie hier zählt.
+    const date = inPeriod ? today : (s.tripRange.to ?? today)
     const ok = await confirm({
       title: 'Zahlung als erledigt erfassen?',
       confirmLabel: 'Erfassen',
-      message: <>{name(from)} zahlt <strong>{formatEuro(cents)}</strong> an {name(to)}. Die Zahlung wird mit heutigem Datum gespeichert.</>,
+      message: <>{name(from)} zahlt <strong>{formatEuro(cents)}</strong> an {name(to)}. Die Zahlung wird mit {inPeriod ? 'heutigem Datum' : `Datum ${formatDate(date)} (Ende des Zeitraums)`} gespeichert.</>,
     })
     if (!ok) return
     try {
-      const today = todayIso()
-      const inPeriod = (!s.tripRange.from || today >= s.tripRange.from) && (!s.tripRange.to || today <= s.tripRange.to)
-      // Liegt heute außerhalb des Abrechnungszeitraums, wird die Zahlung auf dessen Ende datiert, damit sie hier zählt.
-      const date = inPeriod ? today : (s.tripRange.to ?? today)
       await savePayment({ kind: 'settlement', date, fromPersonId: from, toPersonId: to, amountCents: cents, note: `Ausgleich ${periodLabel}` })
       toast('Ausgleichszahlung wurde erfasst.')
     } catch (e) {
@@ -159,7 +160,9 @@ export function BalancePanel({ s, persons, payments, periodLabel }: { s: Settlem
             </table>
           </div>
           <div className="space-y-3 p-5">
-            {b.transfers.length === 0 ? (
+            {b.transfers.length === 0 && !isSettled(b) ? (
+              <div className="text-sm font-medium text-slate-800">Noch kein Ausgleich möglich.</div>
+            ) : b.transfers.length === 0 ? (
               <div className="flex items-center gap-2 text-sm font-medium text-emerald-700"><CheckCheck className="h-4 w-4" />Alle Salden sind ausgeglichen.</div>
             ) : (
               <div>

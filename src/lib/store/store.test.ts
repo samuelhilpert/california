@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { MemoryStore } from './memoryStore'
-import { addPerson, deleteTrip, findMemberPerson, linkMember, restoreTrip, setPersonActive, saveExpense, savePayment, saveSettlementSnapshot, saveTrip, ValidationError } from './repo'
+import { addPerson, deleteTrip, findMemberPerson, linkMember, personUsage, restoreTrip, saveFuel, setPersonActive, saveExpense, savePayment, saveSettlementSnapshot, saveTrip, ValidationError } from './repo'
 import { createBackup, parseBackup, planMerge, restoreBackup, BACKUP_APP_ID } from '../io/backup'
 import { buildSettlement } from '../domain/settlement'
+import { isSettled } from '../domain/balance'
 
 describe('Repository', () => {
   it('Löschen und Rückgängig stellt die Fahrt unverändert wieder her', async () => {
@@ -13,6 +14,31 @@ describe('Repository', () => {
     expect(db.getData().trips).toHaveLength(0)
     await restoreTrip(removed!, db)
     expect(db.getData().trips).toEqual([t])
+  })
+  it('eine von Hand geänderte Festpreis-Zahlung bleibt mit der Fahrt verknüpft', async () => {
+    const db = new MemoryStore()
+    const guest = await addPerson('Gast', db)
+    const a = await addPerson('Anna', db)
+    const t = await saveTrip({ startDate: '2026-01-01', endDate: '2026-01-01', km: 10, personIds: [guest.id], fixedPriceCents: 1000, fixedPriceRecipientIds: [a.id] }, undefined, db, a.id)
+    const { id, ...draft } = db.getData().payments[0]
+    await savePayment({ kind: 'settlement', date: '2026-01-05', fromPersonId: draft.fromPersonId, toPersonId: draft.toPersonId, amountCents: draft.amountCents }, id, db)
+    expect(db.getData().payments[0]).toMatchObject({ date: '2026-01-05', tripId: t.id })
+    await deleteTrip(t.id, db)
+    expect(db.getData().payments).toHaveLength(0)
+  })
+  it('Kosten ohne Fahrten: keine Überweisung, aber auch nicht ausgeglichen', async () => {
+    const db = new MemoryStore()
+    const a = await addPerson('Anna', db)
+    await saveExpense({ title: 'Leasing', categoryId: 'leasing', amountCents: 40000, date: '2026-01-01', allocation: 'perKm', paidBy: a.id }, undefined, db)
+    const { balance } = buildSettlement(db.getData(), { period: { kind: 'all' }, today: '2026-01-02' })
+    expect(balance.transfers).toEqual([])
+    expect(isSettled(balance)).toBe(false)
+  })
+  it('Tankbuch-Einträge zählen als Verwendung einer Person', async () => {
+    const db = new MemoryStore()
+    const a = await addPerson('Anna', db)
+    await saveFuel({ date: '2026-01-01', amountCents: 5000, fullTank: true, personId: a.id }, undefined, db)
+    expect(personUsage(a.id, db)).toEqual({ trips: 0, expenses: 0, payments: 0, other: 1 })
   })
   it('validiert Ausgleichszahlungen', async () => {
     const db = new MemoryStore()

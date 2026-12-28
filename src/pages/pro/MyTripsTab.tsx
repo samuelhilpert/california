@@ -88,7 +88,7 @@ export function MyTripsTab({ year, years, today }: { year: number | null; years:
             </Card>
             <Card>
               <CardTitle>Unterwegs mit</CardTitle>
-              {o.companions.length === 0 ? <p className="text-sm text-slate-500">Alle Fahrten allein.</p> : (
+              {o.companions.length === 0 ? <p className="text-sm text-slate-500">{o.tripCount === 0 ? 'Im Zeitraum nicht selbst gefahren.' : 'Alle Fahrten allein.'}</p> : (
                 <BarList rows={o.companions.map((c) => ({ key: c.personId, label: name(c.personId), value: c.count, color: personColor(personSlot(data.persons, c.personId)) }))} format={(v) => `${formatInt(v)} Fahrt${v === 1 ? '' : 'en'}`} />
               )}
               {o.destinations.length > 0 && (
@@ -152,7 +152,7 @@ function RowNotes({ row, personId, isMe, name, className }: { row: PersonTripRow
   const amount = (x: { whole: boolean; km: number }) => (x.whole ? 'den ganzen Anteil' : formatKm(x.km))
   const notes: { icon: typeof Users; text: string }[] = []
   const others = trip.personIds.filter((id) => id !== personId)
-  const split = r.split?.filter((x) => x.cents !== 0)
+  const split = r.split?.filter((x) => trip.costSplitIds?.includes(x.personId))
   if (row.drove && others.length > 0) notes.push({ icon: Car, text: `Mit ${others.map(name).join(', ')} gefahren${split ? '' : ` – Kosten ÷ ${trip.personIds.length}`}` })
   if (!row.drove) notes.push({ icon: Car, text: `Gefahren: ${trip.personIds.map(name).join(', ')}` })
   if (split) notes.push({ icon: Users, text: `Aufgeteilt auf ${split.map((x) => name(x.personId)).join(', ')} · ${formatEuro(r.costCents)} ÷ ${split.length}` })

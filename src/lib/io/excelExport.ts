@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx'
 import type { Category, Expense, FuelFill, IsoDate, Person, Trip } from '../domain/types'
 import { personRows, type Settlement } from '../domain/settlement'
+import { isSettled } from '../domain/balance'
+import { todayIso } from '../domain/dates'
 import { describeRecurrence } from '../domain/recurrence'
 import { describeDirect } from '../domain/directShares'
 import { takeoverSummary } from '../tripCostText'
@@ -137,7 +139,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
     ['Kostenabrechnung VW California'],
     [],
     ['Zeitraum', label],
-    ['Erstellt am', { date: new Date().toISOString().slice(0, 10) }],
+    ['Erstellt am', { date: todayIso() }],
     [],
     ['Gesamtkosten', eur(s.totalCostCents)],
     ['davon über Kilometerpreis verteilt', eur(s.perKmCostCents)],
@@ -173,7 +175,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
     ...bal.balances.map((b) => [pm.get(b.personId)?.name ?? 'Unbekannt', eur(b.paidCents), eur(b.shareCents), eur(b.advanceSentCents ?? 0), eur(b.advanceReceivedCents ?? 0), eur(b.sentCents), eur(b.receivedCents), eur(b.balanceCents)]),
     [],
     ['Vorgeschlagene Ausgleichszahlungen'],
-    ...(bal.transfers.length ? bal.transfers.map((t) => [`${pm.get(t.fromPersonId)?.name ?? '?'} → ${pm.get(t.toPersonId)?.name ?? '?'}`, eur(t.amountCents)]) : [['Keine – alle Salden sind ausgeglichen.']]),
+    ...(bal.transfers.length ? bal.transfers.map((t) => [`${pm.get(t.fromPersonId)?.name ?? '?'} → ${pm.get(t.toPersonId)?.name ?? '?'}`, eur(t.amountCents)]) : [[isSettled(bal) ? 'Keine – alle Salden sind ausgeglichen.' : 'Noch kein Ausgleich möglich – Kosten sind nicht verteilt oder haben keinen Zahler.']]),
   ]
   if (bal.unpaidCostCents) balanceRows.push([], ['Kosten ohne angegebenen Zahler', eur(bal.unpaidCostCents)])
   if (s.payments.length) {
@@ -195,7 +197,7 @@ export function buildSettlementWorkbook(s: Settlement, data: { persons: Person[]
       )
     })
     if (tr.split) {
-      tripRows.push([null, null, null, null, null, null, null, `Aufgeteilt auf ${names(tr.split.filter((x) => x.cents !== 0).map((x) => x.personId), pm)}`])
+      tripRows.push([null, null, null, null, null, null, null, `Aufgeteilt auf ${names(t?.costSplitIds ?? [], pm)}`])
       for (const x of tr.split) {
         if (x.cents !== x.ownCents) tripRows.push([null, null, null, null, null, null, null, `${names([x.personId], pm)} (Aufteilung)`, null, eur(x.cents - x.ownCents)])
       }

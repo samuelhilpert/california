@@ -124,7 +124,7 @@ export function TripDetailModal({ trip, onClose }: { trip: Trip; onClose: () => 
           </ul>
           {result?.split && (
             <p className="mt-2 text-sm text-slate-600">
-              Kosten aufgeteilt auf {result.split.filter((x) => x.cents !== 0).map((x) => `${pName.get(x.personId) ?? 'Unbekannt'} ${formatEuro(x.cents)}`).join(', ')}
+              Kosten aufgeteilt auf {result.split.filter((x) => trip.costSplitIds?.includes(x.personId)).map((x) => `${pName.get(x.personId) ?? 'Unbekannt'} ${formatEuro(x.cents)}`).join(', ')}
             </p>
           )}
           {result?.takeovers?.map((x) => (

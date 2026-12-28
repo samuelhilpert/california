@@ -3,7 +3,7 @@
  * Jedes Abzeichen merkt sich das Datum, an dem es erreicht wurde; offene zeigen den Fortschritt.
  */
 import type { IsoDate, Trip } from './types'
-import { tripNights, validTrips } from './stats'
+import { tripDays, tripNights, validTrips } from './stats'
 
 export type BadgeIcon = 'flag' | 'gauge' | 'route' | 'moon' | 'tent' | 'globe' | 'map' | 'sun' | 'snow' | 'calendar'
 
@@ -102,7 +102,7 @@ export function achievements(trips: Trip[], personId: string | null, countriesOf
     // Wochenende: Start Freitag oder Samstag, 1–2 Nächte
     if ((weekday(t.startDate) === 5 || weekday(t.startDate) === 6) && n >= 1 && n <= 2) hit('weekend', date)
     // Winter: eine Nacht zwischen Dezember und Februar
-    if (n >= 1 && season(t.startDate) === 0) hit('winter', date)
+    if (tripDays(t).slice(0, -1).some((d) => season(d) === 0)) hit('winter', date)
     const y = t.startDate.slice(0, 4)
     const ss = seasonsByYear.get(y) ?? new Set<number>()
     ss.add(season(t.startDate))

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Car, CheckCircle2, Coins, DatabaseBackup, Gauge, Plus, Receipt, Route, Users } from 'lucide-react'
 import { useAppData, useMyPerson, useSetting } from '../lib/store/context'
 import { buildSettlement, personRows } from '../lib/domain/settlement'
+import { isSettled } from '../lib/domain/balance'
 import { todayIso } from '../lib/domain/dates'
 import { formatDate, formatEuro, formatKm, formatPricePerKm, formatStamp, formatInt, formatPercent } from '../lib/format'
 import { Bar, Button, Card, CardTitle, Disclosure, EmptyState, Notice, PageHeader, Stat } from '../components/ui'
@@ -127,7 +128,13 @@ export function DashboardPage() {
             <CardTitle action={<Link to="/abrechnung" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">Abrechnung <ArrowRight className="h-3.5 w-3.5" /></Link>}>
               <span>Wer schuldet wem?<span className="block text-xs font-normal text-slate-500">Stand heute, {formatDate(today)}</span></span>
             </CardTitle>
-            {openTransfers.length === 0 ? (
+            {openTransfers.length === 0 && !isSettled(s.balance) ? (
+              <p className="text-sm text-slate-600">
+                Noch kein Ausgleich möglich.
+                {s.undistributedCents > 0 && ` ${formatEuro(s.undistributedCents)} Kosten sind noch nicht verteilt.`}
+                {s.balance.unpaidCostCents > 0 && ` Bei ${formatEuro(s.balance.unpaidCostCents)} Kosten ist nicht hinterlegt, wer sie bezahlt hat.`}
+              </p>
+            ) : openTransfers.length === 0 ? (
               <p className="flex items-center gap-2 text-sm text-slate-600"><CheckCircle2 className="h-4 w-4 text-green-600" />Alles ausgeglichen.</p>
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -213,7 +220,7 @@ export function DashboardPage() {
                 <Card>
                   <CardTitle sub="Stand heute">Kosten nach Kategorie</CardTitle>
                   {s.categories.length === 0 ? (
-                    <p className="text-sm text-slate-500">Noch keine Kosten erfasst.</p>
+                    <p className="text-sm text-slate-500">Bis heute sind noch keine Kosten angefallen.</p>
                   ) : (
                     <ul className="space-y-4">
                       {s.categories.map((c) => {
@@ -252,8 +259,9 @@ export function DashboardPage() {
 function BusStatus() {
   const data = useAppData()
   const me = useMyPerson()
-  const year = todayIso().slice(0, 4)
-  const valid = data.trips.filter((t) => validateTripForCalc(t) == null)
+  const today = todayIso()
+  // Schon eingetragene künftige Fahrten zählen erst, wenn sie begonnen haben
+  const valid = data.trips.filter((t) => validateTripForCalc(t) == null && t.startDate <= today)
   const last = [...valid].sort((a, b) => ((a.endDate ?? a.startDate) < (b.endDate ?? b.startDate) ? 1 : -1))[0]
   // Abgelesene Stände; bei Fahrten nur mit km zusätzlich der fortgeschriebene Stand (wie im Fahrtenbuch)
   const est = latestOdometer(data.trips)
@@ -263,6 +271,7 @@ function BusStatus() {
     ...(est?.estimated ? [{ km: est.end, date: est.date, estimated: true }] : []),
   ].sort((a, b) => b.km - a.km)
   const odo = readings[0]
+  const year = today.slice(0, 4)
   const thisYear = valid.filter((t) => t.startDate.startsWith(year))
   const kmYear = thisYear.reduce((a, t) => a + t.km, 0)
   const nightsYear = thisYear.reduce((a, t) => a + tripNights(t), 0)

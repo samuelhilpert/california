@@ -111,7 +111,11 @@ export function LeasingCard({ today }: { today: string }) {
 
       {!s.finished && s.daysElapsed < EARLY_DAYS && (
         <p className="mt-3 rounded-lg bg-accent-50 px-3 py-2 text-xs text-accent-700">
-          Der Vertrag läuft erst seit {s.daysElapsed} {s.daysElapsed === 1 ? 'Tag' : 'Tagen'} – Prognose und „Stand heute“ sind noch wenig aussagekräftig.
+          {today < cfg.start
+            ? `Der Vertrag beginnt am ${formatDate(cfg.start)} – bis dahin rechnet die Prognose mit den vereinbarten Kilometern.`
+            : today === cfg.start
+              ? 'Der Vertrag beginnt heute – Prognose und „Stand heute“ sind noch wenig aussagekräftig.'
+              : `Der Vertrag läuft erst seit ${s.daysElapsed} ${s.daysElapsed === 1 ? 'Tag' : 'Tagen'} – Prognose und „Stand heute“ sind noch wenig aussagekräftig.`}
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">

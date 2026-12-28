@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, Pencil, Plus, Trash2, UserCheck, UserX, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData } from '../lib/store/context'
-import { addPerson, deletePerson, renamePerson, restoreRecord, setPersonActive } from '../lib/store/repo'
+import { addPerson, deletePerson, personUsage, renamePerson, restoreRecord, setPersonActive } from '../lib/store/repo'
 import { buildSettlement } from '../lib/domain/settlement'
 import { todayIso } from '../lib/domain/dates'
 import type { Person } from '../lib/domain/types'
@@ -27,11 +27,6 @@ export function PeoplePage() {
   if (!data || !s) return <Loading />
   const driven = drivenKm(s.includedTrips)
 
-  const usage = (id: string) => ({
-    trips: data.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id) || t.takeovers?.some((x) => x.personId === id) || t.costSplitIds?.includes(id)).length,
-    expenses: data.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length + data.categories.filter((c) => c.defaultPercents && id in c.defaultPercents).length,
-    payments: data.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length,
-  })
   const active = data.persons.filter((p) => p.active)
   const inactive = data.persons.filter((p) => !p.active)
 
@@ -81,9 +76,9 @@ export function PeoplePage() {
   const renderList = (list: Person[]) => (
     <ul className="divide-y divide-slate-100">
       {list.map((p) => {
-        const u = usage(p.id)
+        const u = personUsage(p.id)
         const r = s.persons.find((x) => x.personId === p.id)
-        const used = u.trips + u.expenses + u.payments > 0
+        const used = u.trips + u.expenses + u.payments + u.other > 0
         return (
           <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-1 items-center gap-3">

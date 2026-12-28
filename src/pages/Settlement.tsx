@@ -351,7 +351,7 @@ export function SettlementPage() {
                           </div>
                           {t.split && (
                             <div className="mt-1 text-xs text-slate-500">
-                              Aufgeteilt: {formatEuro(t.costCents)} ÷ {t.split.filter((x) => x.cents !== 0).length} · gefahren: {(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}
+                              Aufgeteilt: {formatEuro(t.costCents)} ÷ {trip?.costSplitIds?.length ?? 1} · gefahren: {(trip?.personIds ?? []).map((id) => pName.get(id) ?? '?').join(', ')}
                             </div>
                           )}
                           {t.takeovers?.map((x) => (

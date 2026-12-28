@@ -46,6 +46,12 @@ export interface BalanceResult {
   residualCents: number
 }
 
+/** Niemand schuldet etwas oder bekommt noch etwas. Fehlende Überweisungen allein genügen nicht: Sind Kosten noch
+ * nicht verteilt oder ohne Zahler, bleiben Salden offen, denen niemand gegenübersteht. */
+export function isSettled(b: BalanceResult): boolean {
+  return b.balances.every((x) => x.balanceCents === 0)
+}
+
 export function computeBalances(dist: Pick<Distribution, 'persons'> & Partial<Pick<Distribution, 'trips'>>, costs: CostEntry[], payments: PaymentEntry[]): BalanceResult {
   const map = new Map<string, PersonBalance>()
   const get = (id: string) => {

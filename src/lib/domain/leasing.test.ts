@@ -100,6 +100,12 @@ describe('Erfolge', () => {
     expect(b.get('seasons')?.achievedAt).toBe('2026-10-01')
   })
 
+  it('Wintercamper: auch wenn die Fahrt schon im November beginnt', () => {
+    const winter = (start: string, endDate: string) => achievements([trip('1', start, 100, ['a'], { endDate })], null, () => []).find((b) => b.id === 'winter')?.achievedAt
+    expect(winter('2026-11-28', '2026-12-02')).toBe('2026-12-02')
+    expect(winter('2026-11-28', '2026-12-01')).toBeUndefined() // letzte Nacht beginnt am 30.11.
+  })
+
   it('Person: nur ihre Fahrten', () => {
     const a = get('a')
     expect(a.get('long-3000')?.achievedAt).toBeUndefined()

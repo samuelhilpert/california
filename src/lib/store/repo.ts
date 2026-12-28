@@ -121,20 +121,22 @@ export async function setPersonActive(id: string, active: boolean, store: DataSt
   await store.commit([{ type: 'put', table: 'persons', value: { ...getPerson(store, id), active, updatedAt: nowStamp() } }])
 }
 
-function personUsage(id: string, store: DataStore = activeStore()): { trips: number; expenses: number; payments: number } {
+export function personUsage(id: string, store: DataStore = activeStore()): { trips: number; expenses: number; payments: number; other: number } {
   const d = store.getData()
   return {
     // auch als Empfänger eines Festpreises oder Übernehmende – sonst entstünden Verweise auf gelöschte Personen
     trips: d.trips.filter((t) => t.personIds.includes(id) || t.fixedPriceRecipientIds?.includes(id) || t.takeovers?.some((x) => x.personId === id) || t.costSplitIds?.includes(id)).length,
     expenses: d.expenses.filter((e) => e.directPersonIds?.includes(id) || e.paidBy === id).length + d.categories.filter((c) => c.defaultPercents && id in c.defaultPercents).length,
-    payments: d.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length + d.fuel.filter((f) => f.personId === id).length + d.plans.filter((p) => p.personIds.includes(id)).length,
+    payments: d.payments.filter((p) => p.fromPersonId === id || p.toPersonId === id).length,
+    // Tankbuch und Kalender
+    other: d.fuel.filter((f) => f.personId === id).length + d.plans.filter((p) => p.personIds.includes(id)).length,
   }
 }
 
 /** Löschen ist nur möglich, wenn die Person nirgends verwendet wird – sonst nur deaktivieren. */
 export async function deletePerson(id: string, store: DataStore = activeStore()): Promise<Person> {
   const u = personUsage(id, store)
-  if (u.trips + u.expenses + u.payments > 0) throw new Error('Diese Person wird in Fahrten, Kosten oder Zahlungen verwendet und kann nur deaktiviert werden.')
+  if (u.trips + u.expenses + u.payments + u.other > 0) throw new Error('Diese Person wird in Fahrten, Kosten, Zahlungen, Tankbuch oder Kalender verwendet und kann nur deaktiviert werden.')
   const p = getPerson(store, id)
   await store.commit([{ type: 'delete', table: 'persons', id }])
   return p
@@ -246,7 +248,8 @@ export async function savePayment(draft: PaymentDraft, id?: string, store: DataS
   if (hasErrors(errors)) throw new ValidationError(errors)
   const now = nowStamp()
   const old = id ? store.getData().payments.find((p) => p.id === id) : undefined
-  const p: Payment = { ...d, id: id ?? newId(), createdAt: old?.createdAt ?? now, updatedAt: now, ...by() }
+  // Die Verknüpfung zur Festpreis-Fahrt bleibt, auch wenn die Zahlung von Hand geändert wird
+  const p: Payment = { ...d, ...(old?.tripId ? { tripId: old.tripId } : {}), id: id ?? newId(), createdAt: old?.createdAt ?? now, updatedAt: now, ...by() }
   await store.commit([{ type: 'put', table: 'payments', value: p }])
   return p
 }
