@@ -92,7 +92,11 @@ export function BalancePanel({ s, persons, payments, periodLabel }: { s: Settlem
           <span className="flex items-center gap-2"><HandCoins className="h-5 w-5 text-brand-700" />Ausgleich</span>
         </CardTitle>
         {!anyPaid && (
-          <Notice level="info">Bei den Kosten ist noch nicht hinterlegt, wer sie bezahlt hat. Trage bei den Ausgaben „Bezahlt von“ ein, dann berechnet die App, wer wem wie viel schuldet.</Notice>
+          <Notice level="info">
+            {b.unpaidCostCents > 0
+              ? 'Bei den Kosten ist noch nicht hinterlegt, wer sie bezahlt hat. Trage bei den Ausgaben „Bezahlt von“ ein, dann berechnet die App, wer wem wie viel schuldet.'
+              : 'Im gewählten Zeitraum sind noch keine Kosten angefallen. Sobald die erste Zahlung fällig ist, berechnet die App, wer wem wie viel schuldet.'}
+          </Notice>
         )}
       </div>
       {anyPaid && (
