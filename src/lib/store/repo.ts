@@ -149,10 +149,10 @@ export function registeredPersonIds(store: DataStore = activeStore()): Set<strin
 }
 
 /**
- * @param guestPaidTo Festpreis-Fahrt: Person, an die der Gast den Festpreis direkt bezahlt hat
- *   (string), nicht bezahlt (null) oder unverändert lassen (undefined).
+ * @param guestPaidTo Nur beim Anlegen einer Festpreis-Fahrt: Person, an die der Gast den Festpreis schon bezahlt
+ *   hat. Trägt dafür Ausgleichszahlungen ein. Beim Bearbeiten bleiben eingetragene Zahlungen immer unverändert.
  */
-export async function saveTrip(draft: TripDraft, id?: string, store: DataStore = activeStore(), guestPaidTo?: string | null): Promise<Trip> {
+export async function saveTrip(draft: TripDraft, id?: string, store: DataStore = activeStore(), guestPaidTo?: string): Promise<Trip> {
   const d = clean(draft)
   if (d.stops) {
     d.stops = d.stops.map((s) => s.trim()).filter(Boolean)
@@ -163,63 +163,32 @@ export async function saveTrip(draft: TripDraft, id?: string, store: DataStore =
   if (hasErrors(errors)) throw new ValidationError(errors)
   const now = nowStamp()
   let trip: Trip
-  const old = id ? store.getData().trips.find((t) => t.id === id) : undefined
   if (id) {
+    const old = store.getData().trips.find((t) => t.id === id)
     if (!old) throw new Error('Die Fahrt existiert nicht mehr – sie wurde vermutlich von einer anderen Person gelöscht.')
     trip = { ...d, id, ...(old.importKey ? { importKey: old.importKey } : {}), createdAt: old.createdAt, updatedAt: now, ...by() }
   } else {
     trip = { ...d, id: newId(), createdAt: now, updatedAt: now, ...by() }
   }
-  await store.commit([{ type: 'put', table: 'trips', value: trip }, ...guestPaymentOps(trip, old, guestPaidTo, now, store)])
+  await store.commit([{ type: 'put', table: 'trips', value: trip }, ...(id || !guestPaidTo ? [] : guestPaymentOps(trip, guestPaidTo, now))])
   return trip
 }
 
-/**
- * Vom Gast direkt bezahlter Festpreis: je Gast eine Ausgleichszahlung an `paidTo`, verknüpft mit der Fahrt
- * (feste ID je Gast). Ohne Festpreis oder bei `null` werden verknüpfte Zahlungen entfernt.
- * Neu berechnet wird nur, wenn sich Festpreis, Gäste oder Empfänger der Zahlung ändern – sonst bleiben von Hand
- * geänderte Zahlungen erhalten. Zahlungen am Startdatum der Fahrt wandern mit, wenn sich dieses ändert.
- */
-function guestPaymentOps(trip: Trip, old: Trip | undefined, paidTo: string | null | undefined, now: string, store: DataStore): WriteOp[] {
-  if (paidTo === undefined && trip.fixedPriceCents != null) return []
-  const linked = store.getData().payments.filter((p) => p.tripId === trip.id)
-  const noteFor = (t: Trip) => `Festpreis Fahrt ${formatDate(t.startDate)}`
-  const sameGuests = old?.personIds.length === trip.personIds.length && old.personIds.every((g) => trip.personIds.includes(g))
-  if (old && linked.length > 0 && sameGuests && old.fixedPriceCents === trip.fixedPriceCents && linked[0].toPersonId === paidTo) {
-    if (old.startDate === trip.startDate) return []
-    return linked
-      .filter((p) => p.date === old.startDate)
-      .map((p): Payment => ({ ...p, date: trip.startDate, note: p.note === noteFor(old) ? noteFor(trip) : p.note, updatedAt: now, ...by() }))
-      .map((p) => putOp('payments', p))
-  }
-  const wanted: Payment[] = []
-  if (paidTo && trip.fixedPriceCents != null) {
-    const parts = allocateCents(trip.fixedPriceCents, trip.personIds.map(() => 1))
-    trip.personIds.forEach((guest, i) => {
-      const id = `fixed-${trip.id}-${guest}`
-      const before = linked.find((p) => p.id === id)
-      wanted.push({
-        id, kind: 'settlement', tripId: trip.id, date: trip.startDate, fromPersonId: guest, toPersonId: paidTo, amountCents: parts[i],
-        note: noteFor(trip), createdAt: before?.createdAt ?? now, updatedAt: now, ...by(),
-      })
-    })
-  }
-  return [
-    ...linked.filter((p) => !wanted.some((w) => w.id === p.id)).map((p): WriteOp => ({ type: 'delete', table: 'payments', id: p.id })),
-    ...wanted.map((w) => putOp('payments', w)),
-  ]
+/** Vom Gast direkt bezahlter Festpreis: je Gast eine Ausgleichszahlung an `paidTo`, verknüpft mit der Fahrt. */
+function guestPaymentOps(trip: Trip, paidTo: string, now: string): WriteOp[] {
+  if (trip.fixedPriceCents == null) return []
+  const parts = allocateCents(trip.fixedPriceCents, trip.personIds.map(() => 1))
+  return trip.personIds.map((guest, i): Payment => ({
+    id: `fixed-${trip.id}-${guest}`, kind: 'settlement', tripId: trip.id, date: trip.startDate, fromPersonId: guest, toPersonId: paidTo, amountCents: parts[i],
+    note: `Festpreis Fahrt ${formatDate(trip.startDate)}`, createdAt: now, updatedAt: now, ...by(),
+  })).map((p) => putOp('payments', p))
 }
 
-/** Löscht die Fahrt samt der mit ihr verknüpften Zahlungen; das Ergebnis dient für „Rückgängig“. */
-export async function deleteTrip(id: string, store: DataStore = activeStore()): Promise<{ trip: Trip; payments: Payment[] } | undefined> {
-  const trip = store.getData().trips.find((t) => t.id === id)
-  const payments = store.getData().payments.filter((p) => p.tripId === id)
-  await store.commit([{ type: 'delete', table: 'trips', id }, ...payments.map((p): WriteOp => ({ type: 'delete', table: 'payments', id: p.id }))])
-  return trip ? { trip, payments } : undefined
-}
-
-export async function restoreTrip(removed: { trip: Trip; payments: Payment[] }, store: DataStore = activeStore()): Promise<void> {
-  await store.commit([putOp('trips', removed.trip), ...removed.payments.map((p) => putOp('payments', p))])
+/** Löscht nur die Fahrt. Schon eingetragene Zahlungen des Gastes bleiben und werden zu seinem Guthaben. */
+export async function deleteTrip(id: string, store: DataStore = activeStore()): Promise<Trip | undefined> {
+  const old = store.getData().trips.find((t) => t.id === id)
+  await store.commit([{ type: 'delete', table: 'trips', id }])
+  return old
 }
 
 // ---------- Kosten ----------
@@ -259,7 +228,7 @@ export async function savePayment(draft: PaymentDraft, id?: string, store: DataS
   if (hasErrors(errors)) throw new ValidationError(errors)
   const now = nowStamp()
   const old = id ? store.getData().payments.find((p) => p.id === id) : undefined
-  // Die Verknüpfung zur Festpreis-Fahrt bleibt, auch wenn die Zahlung von Hand geändert wird
+  // Die Verknüpfung zur Festpreis-Fahrt (für Hinweise) bleibt, auch wenn die Zahlung von Hand geändert wird
   const p: Payment = { ...d, ...(old?.tripId ? { tripId: old.tripId } : {}), id: id ?? newId(), createdAt: old?.createdAt ?? now, updatedAt: now, ...by() }
   await store.commit([{ type: 'put', table: 'payments', value: p }])
   return p

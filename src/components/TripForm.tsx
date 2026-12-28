@@ -4,6 +4,7 @@ import { ArrowRight, Calculator, HandCoins, Plus, Trash2, Users } from 'lucide-r
 import type { Person, SettlementSnapshot, Trip, TripTakeover } from '../lib/domain/types'
 import { findSimilarTrips, latestOdometer } from '../lib/domain/tripChecks'
 import { isRoundTrip } from '../lib/domain/stats'
+import { guestDifferences, guestPayments } from '../lib/domain/guestPayments'
 import { inRange, resolvePeriod } from '../lib/domain/period'
 import { parseEuroInput, parseNumberInput } from '../lib/domain/money'
 import { resolveTripKm, validateTrip, hasErrors, type FieldErrors, type TripDraft } from '../lib/domain/validation'
@@ -12,6 +13,7 @@ import { todayIso } from '../lib/domain/dates'
 import { centsToInput, formatDate, formatEuro, formatInt, formatKm, numberToInput } from '../lib/format'
 import { Button, Disclosure, Field, Input, Modal, Notice, Select, Textarea } from './ui'
 import { PersonMultiSelect } from './PersonMultiSelect'
+import { GuestPaymentList } from './GuestPaymentList'
 import { CostPreview } from './TripCost'
 import { errorMessage, useFeedback } from './feedback-context'
 import { useDeleteTrip } from './useDeleteTrip'
@@ -66,11 +68,11 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   const [fixed, setFixed] = useState(init?.fixedPriceCents != null)
   const [fixedAmount, setFixedAmount] = useState(centsToInput(init?.fixedPriceCents))
   const [recipientIds, setRecipientIds] = useState<string[]>(init?.fixedPriceRecipientIds ?? [])
-  // Gast hat den Festpreis direkt bezahlt → verknüpfte Ausgleichszahlung
+  // Gast hat den Festpreis schon bezahlt → Ausgleichszahlung. Nur beim Anlegen: Später gilt, was in der
+  // Abrechnung eingetragen ist, sonst würde dieselbe Zahlung leicht doppelt erfasst.
   const { payments } = useAppData()
-  const paidBefore = trip ? payments.find((p) => p.tripId === trip.id) : undefined
-  const [guestPaid, setGuestPaid] = useState(paidBefore != null)
-  const [guestPaidTo, setGuestPaidTo] = useState(paidBefore?.toPersonId ?? '')
+  const [guestPaid, setGuestPaid] = useState(false)
+  const [guestPaidTo, setGuestPaidTo] = useState('')
   // Kosten anders verteilen: aufteilen auf gewählte Personen oder Anteile übernehmen (ganz oder einige km)
   const [costMode, setCostMode] = useState<'drivers' | 'split' | 'takeover'>(init?.costSplitIds ? 'split' : init?.takeovers?.length ? 'takeover' : 'drivers')
   const [splitIds, setSplitIds] = useState<string[]>(init?.costSplitIds ?? [])
@@ -106,6 +108,10 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
   // Ohne Auswahl: an den ersten Empfänger
   const paidTo = guestPaidTo || recipients[0] || ''
 
+  const paid = guestPayments(trip?.id, fixed ? personIds : [], payments, trips)
+  const differences = fixedCents != null && fixedCents > 0 && personIds.length > 0 && paid.linked.length > 0 ? guestDifferences(fixedCents, personIds, paid.linked) : []
+  const nameOf = (id: string) => persons.find((p) => p.id === id)?.name ?? 'Unbekannt'
+
   const chooseCostMode = (mode: typeof costMode) => {
     // Aufteilen: vorbelegt mit den Fahrenden und allen aktiven Mitgliedern (typisch: Werkstattfahrt)
     if (mode === 'takeover' && takeovers.length === 0) addTakeover()
@@ -120,7 +126,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
     if (fixed && !fixedAmount.trim()) parseErrors.fixedPriceCents = 'Bitte einen Festpreis eingeben, z. B. 100,00.'
     else if (fixed && fixedCents == null) parseErrors.fixedPriceCents = 'Bitte einen gültigen Betrag eingeben, z. B. 100,00.'
     if (fixed && recipients.length === 0) parseErrors.fixedPriceRecipientIds = 'Bitte mindestens eine Person wählen, die den Festpreis bekommt.'
-    if (fixed && guestPaid && (!paidTo || personIds.includes(paidTo))) parseErrors.guestPaidTo = 'Bitte angeben, an wen der Gast bezahlt hat.'
+    if (!trip && fixed && guestPaid && (!paidTo || personIds.includes(paidTo))) parseErrors.guestPaidTo = 'Bitte angeben, an wen der Gast bezahlt hat.'
     if (costMode === 'split' && !fixed && splitIds.length === 0) parseErrors.costSplitIds = 'Bitte mindestens eine Person wählen, auf die die Kosten aufgeteilt werden.'
     const takeoverList: TripTakeover[] = []
     if (costMode === 'takeover' && !fixed) {
@@ -197,7 +203,7 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
     }
     setSaving(true)
     try {
-      const saved = await saveTrip(draft, trip?.id, undefined, fixed && guestPaid ? paidTo : null)
+      const saved = await saveTrip(draft, trip?.id, undefined, !trip && fixed && guestPaid ? paidTo : undefined)
       onSaved?.(saved)
       toast(trip ? 'Fahrt wurde aktualisiert.' : 'Fahrt wurde gespeichert.')
       onClose()
@@ -319,21 +325,55 @@ function TripForm({ onClose, trip, persons, trips, settlements = [], prefill, on
               {fixedCents != null && fixedCents > 0 && recipients.length > 1 && (
                 <p className="text-sm text-slate-600">Je ausgewählte Person {formatEuro(Math.floor(fixedCents / recipients.length))}{fixedCents % recipients.length ? ' (± 1 Cent)' : ''} vom Festpreis.</p>
               )}
-              <div className="grid gap-3 rounded-lg bg-slate-50 p-3">
-                <label className="flex items-center gap-2 text-sm text-slate-800">
-                  <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={guestPaid} onChange={(e) => setGuestPaid(e.target.checked)} />
-                  Festpreis wurde schon bezahlt (z. B. bar oder PayPal)
-                </label>
-                {guestPaid && (
-                  <Field label="Bezahlt an" htmlFor="t-paid-to" error={errors.guestPaidTo} hint="Wird als Ausgleichszahlung erfasst – wer gefahren ist, ist damit ausgeglichen." className="sm:max-w-[50%]">
-                    <Select id="t-paid-to" value={paidTo} onChange={(e) => setGuestPaidTo(e.target.value)} invalid={!!errors.guestPaidTo}>
-                      <option value="">Bitte wählen</option>
-                      {persons.filter((p) => !personIds.includes(p.id) && (p.active || p.id === paidTo)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </Select>
-                  </Field>
-                )}
-              </div>
+              {!trip && (
+                <div className="grid gap-3 rounded-lg bg-slate-50 p-3">
+                  <label className="flex items-start gap-2 text-sm text-slate-800">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-700" checked={guestPaid} onChange={(e) => setGuestPaid(e.target.checked)} />
+                    <span>
+                      Festpreis wurde schon bezahlt (z. B. bar oder PayPal)
+                      <span className="block text-xs text-slate-500">Nur jetzt beim Anlegen möglich. Später trägst du Zahlungen unter Abrechnung ein.</span>
+                    </span>
+                  </label>
+                  {paid.other.length > 0 && (
+                    <Notice level="warning" title="Vom Gast ist schon eine Zahlung eingetragen">
+                      <GuestPaymentList payments={paid.other} persons={persons} />
+                      Setze den Haken nur, wenn der Gast zusätzlich bezahlt hat – sonst zählt die Zahlung doppelt.
+                    </Notice>
+                  )}
+                  {guestPaid && (
+                    <>
+                      <Field label="Bezahlt an" htmlFor="t-paid-to" error={errors.guestPaidTo} className="sm:max-w-[50%]">
+                        <Select id="t-paid-to" value={paidTo} onChange={(e) => setGuestPaidTo(e.target.value)} invalid={!!errors.guestPaidTo}>
+                          <option value="">Bitte wählen</option>
+                          {persons.filter((p) => !personIds.includes(p.id) && (p.active || p.id === paidTo)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </Select>
+                      </Field>
+                      <Notice level="info" title="Was passiert durch den Haken?">
+                        <ul className="list-disc space-y-1 pl-5">
+                          <li>Mit der Fahrt wird eine Ausgleichszahlung{fixedCents != null && fixedCents > 0 && <> über <strong>{formatEuro(fixedCents)}</strong></>}{paidTo && <> an <strong>{nameOf(paidTo)}</strong></>} eingetragen. Der Festpreis ist damit beglichen.</li>
+                          <li>Änderst du später den Festpreis, bleibt die Zahlung gleich. Die Differenz wird beim Gast zu Schulden oder Guthaben.</li>
+                          <li>Löschst du später die Fahrt, bleibt die Zahlung ebenfalls. Der Gast hat den Betrag dann als Guthaben.</li>
+                        </ul>
+                      </Notice>
+                    </>
+                  )}
+                </div>
+              )}
             </>
+          )}
+          {trip && paid.linked.length + paid.other.length > 0 && (
+            <Notice level={differences.length > 0 ? 'warning' : 'info'} title={paid.linked.length > 0 ? 'Zu dieser Fahrt ist schon eine Zahlung eingetragen' : 'Vom Gast ist schon eine Zahlung eingetragen'}>
+              <GuestPaymentList payments={[...paid.linked, ...paid.other]} persons={persons} />
+              {differences.length > 0 && (
+                <p className="my-1">
+                  Mit dieser Fahrt verrechnet: {differences.map((d) => `${nameOf(d.personId)} ${d.cents > 0 ? `schuldet noch ${formatEuro(d.cents)}` : `hat ${formatEuro(-d.cents)} Guthaben`}`).join(', ')}.
+                </p>
+              )}
+              Zahlungen bleiben beim Speichern unverändert. Eine Differenz wird beim Gast zu Schulden oder Guthaben. Ändern kannst du sie unter Abrechnung → Ausgleichszahlungen.
+            </Notice>
+          )}
+          {trip && fixed && paid.linked.length + paid.other.length === 0 && (
+            <p className="text-xs text-slate-500">Noch keine Zahlung vom Gast eingetragen. Hat er bezahlt, trage es unter Abrechnung mit „Als bezahlt erfassen“ ein.</p>
           )}
         </div>
 

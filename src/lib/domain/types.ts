@@ -185,7 +185,7 @@ export interface Payment {
   /** Betrag in Cent, bei Daueraufträgen je Fälligkeit. */
   amountCents: number
   recurrence?: Recurrence
-  /** Verknüpfte Festpreis-Fahrt: Der Gast hat den Festpreis direkt bezahlt (wird mit der Fahrt gepflegt). */
+  /** Verknüpfte Festpreis-Fahrt: Beim Anlegen als „schon bezahlt“ eingetragen. Dient nur für Hinweise. */
   tripId?: string
   note?: string
   createdAt: string

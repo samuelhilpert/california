@@ -7,11 +7,12 @@
 import * as XLSX from 'xlsx'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { MemoryStore } from '../store/memoryStore'
-import { addPerson, deleteTrip, restoreTrip, saveExpense, saveTrip, ValidationError } from '../store/repo'
+import { addPerson, deleteTrip, restoreRecord, saveExpense, savePayment, saveTrip, ValidationError } from '../store/repo'
 import { createBackup, parseBackup, restoreBackup } from '../io/backup'
 import { buildDataWorkbook, buildSettlementWorkbook, workbookToArray } from '../io/excelExport'
 import { balanceBreakdown } from './breakdown'
 import { fixedPriceExplanation, fixedPriceSummary } from '../../components/fixedPriceText'
+import { guestDifferences, guestPayments } from './guestPayments'
 import { buildSettlement, computeDistribution, type TripLike } from './settlement'
 import { validateTrip } from './validation'
 import type { CostEntry } from './types'
@@ -276,28 +277,45 @@ describe('Gast hat den Festpreis schon bezahlt', () => {
     expect(settle().balance.transfers).toEqual([{ fromPersonId: D, toPersonId: K, amountCents: 8000 }])
   })
 
-  it('Betrag oder Empfänger ändern aktualisiert dieselbe Zahlung (keine Doppelzahlung)', async () => {
+  /** Hinweis im Formular: muss immer dem Saldo in der Abrechnung entsprechen. */
+  const differences = (t: ReturnType<typeof guestTrip>, id: string) => {
+    const { linked } = guestPayments(id, t.personIds, db.getData().payments, db.getData().trips)
+    return guestDifferences(t.fixedPriceCents, t.personIds, linked)
+  }
+
+  it.each([[12000, 2000, 'Schulden'], [7000, -3000, 'Guthaben'], [10000, 0, 'ausgeglichen']])('Festpreis später auf %i Cent: Zahlung bleibt, Differenz %i Cent (%s)', async (price, open) => {
     const t = await saveTrip(guestTrip(), undefined, db, K)
-    await saveTrip(guestTrip({ fixedPriceCents: 12000 }), t.id, db, D)
-    expect(db.getData().payments).toHaveLength(1)
-    expect(db.getData().payments[0]).toMatchObject({ toPersonId: D, amountCents: 12000 })
-    expect(saldo(G)).toBe(0)
+    const before = db.getData().payments
+    const changed = guestTrip({ fixedPriceCents: price })
+    await saveTrip(changed, t.id, db)
+    expect(db.getData().payments).toEqual(before)
+    expect(saldo(G)).toBe(0 - open)
+    expect(differences(changed, t.id)).toEqual(open === 0 ? [] : [{ personId: G, cents: open }])
   })
 
-  it('unverändert lassen (undefined) behält die Zahlung', async () => {
-    const t = await saveTrip(guestTrip(), undefined, db, K)
-    await saveTrip(guestTrip({ note: 'nur Notiz' }), t.id, db)
-    expect(db.getData().payments).toHaveLength(1)
-  })
-
-  it('Haken „bezahlt“ entfernen oder Festpreis ganz entfernen löscht die Zahlung', async () => {
-    const t = await saveTrip(guestTrip(), undefined, db, K)
-    await saveTrip(guestTrip(), t.id, db, null)
-    expect(db.getData().payments).toHaveLength(0)
+  it('beim Bearbeiten lässt sich „schon bezahlt“ nicht nachträglich setzen', async () => {
+    const t = await saveTrip(guestTrip(), undefined, db)
     await saveTrip(guestTrip(), t.id, db, K)
+    expect(db.getData().payments).toEqual([])
+    expect(saldo(G)).toBe(-10000)
+  })
+
+  it('von Hand geänderte Zahlung bleibt bei jeder Änderung der Fahrt erhalten', async () => {
+    const t = await saveTrip(guestTrip(), undefined, db, K)
+    await savePayment({ kind: 'settlement', date: '2027-03-20', fromPersonId: G, toPersonId: K, amountCents: 6000 }, db.getData().payments[0].id, db)
+    const before = db.getData().payments
+    await saveTrip(guestTrip({ note: 'nur Notiz' }), t.id, db)
+    await saveTrip(guestTrip({ startDate: '2027-03-02' }), t.id, db)
+    await saveTrip(guestTrip({ fixedPriceRecipientIds: [D] }), t.id, db)
+    expect(db.getData().payments).toEqual(before)
+    expect(saldo(G)).toBe(-4000)
+  })
+
+  it('Festpreis entfernen: Zahlung bleibt und wird auf die Kosten nach km angerechnet', async () => {
+    const t = await saveTrip(guestTrip(), undefined, db, K)
     await saveTrip({ startDate: '2027-03-01', endDate: '2027-03-02', km: 400, personIds: [G] }, t.id, db)
-    expect(db.getData().payments).toHaveLength(0)
-    expect(saldo(G)).toBe(-26000) // jetzt normal nach km
+    expect(db.getData().payments).toHaveLength(1)
+    expect(saldo(G)).toBe(-16000) // 260 € nach km − 100 € bezahlt
   })
 
   it('zwei Gäste: je eine Zahlung, centgenau passend zum Anteil – beide ausgeglichen', async () => {
@@ -309,21 +327,37 @@ describe('Gast hat den Festpreis schon bezahlt', () => {
     expect(saldo(G2)).toBe(0)
   })
 
-  it('ein Gast weniger: dessen Zahlung verschwindet', async () => {
+  it('ein Gast weniger: seine Zahlung bleibt als Guthaben, der andere trägt den ganzen Festpreis', async () => {
     const t = await saveTrip(guestTrip({ personIds: [G, G2] }), undefined, db, K)
-    await saveTrip(guestTrip(), t.id, db, K)
-    expect(db.getData().payments.map((p) => p.fromPersonId)).toEqual([G])
-    expect(db.getData().payments[0].amountCents).toBe(10000)
+    const changed = guestTrip()
+    await saveTrip(changed, t.id, db)
+    expect(db.getData().payments).toHaveLength(2)
+    expect([saldo(G), saldo(G2)]).toEqual([-5000, 5000])
+    expect(differences(changed, t.id)).toEqual([{ personId: G, cents: 5000 }, { personId: G2, cents: -5000 }])
   })
 
-  it('Fahrt löschen entfernt die Zahlung; Rückgängig stellt beides wieder her', async () => {
+  it('Fahrt löschen: Zahlung bleibt als Guthaben; Rückgängig stellt den alten Stand her', async () => {
     const t = await saveTrip(guestTrip(), undefined, db, K)
     const before = db.getData().payments
     const removed = await deleteTrip(t.id, db)
-    expect(db.getData().payments).toHaveLength(0)
-    await restoreTrip(removed!, db)
-    expect(db.getData().trips.find((x) => x.id === t.id)).toEqual(t)
     expect(db.getData().payments).toEqual(before)
+    expect(saldo(G)).toBe(10000)
+    expect(settle().balance.transfers).toContainEqual({ fromPersonId: K, toPersonId: G, amountCents: expect.any(Number) })
+    // Beim erneuten Anlegen weist das Formular auf die vorhandene Zahlung hin
+    expect(guestPayments(undefined, [G], before, db.getData().trips).other).toEqual(before)
+    await restoreRecord('trips', removed!, db)
+    expect(db.getData().trips.find((x) => x.id === t.id)).toEqual(t)
+    expect(saldo(G)).toBe(0)
+    expect(guestPayments(undefined, [G], before, db.getData().trips).other).toEqual([])
+  })
+
+  it('Hinweis findet auch Zahlungen aus der Abrechnung, aber keine Daueraufträge oder fremden', async () => {
+    const t = await saveTrip(guestTrip(), undefined, db)
+    const pay = (from: string, extra = {}) => savePayment({ kind: 'settlement', date: '2027-03-05', fromPersonId: from, toPersonId: K, amountCents: 10000, ...extra }, undefined, db)
+    const own = await pay(G)
+    await pay(D)
+    await pay(G, { kind: 'advance', recurrence: { frequency: 'monthly', count: 2 } })
+    expect(guestPayments(t.id, [G], db.getData().payments, db.getData().trips)).toEqual({ linked: [], other: [own] })
   })
 
   it('ein Gast kann nicht an sich selbst zahlen', async () => {
